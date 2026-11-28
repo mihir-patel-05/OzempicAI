@@ -1,6 +1,6 @@
 import type { MealType, WorkoutType } from '../../types/db'
 
-export type AnalyticsRange = '30d' | '90d' | '6m' | '1y'
+export type AnalyticsRange = 'week' | '30d' | '90d' | '6m' | '1y'
 
 export interface AnalyticsDateRange {
   start: string
@@ -55,12 +55,47 @@ export interface AnalyticsMealEntryRow {
   iso_dow: number
   meal_type: MealType
   calories: number
+  /** Grams of protein, or null when it wasn't entered. */
+  protein_g: number | null
+}
+
+/** A finished fast, counted on the local day it ended. */
+export interface AnalyticsFastRow {
+  day: string
+  minutes: number
+  target_minutes: number
+}
+
+export interface AnalyticsMeasurementRow {
+  day: string
+  waist_cm: number | null
+  hips_cm: number | null
+  body_fat_percent: number | null
+}
+
+/** Includes doses from the two weeks before the range. */
+export interface AnalyticsDoseRow {
+  day: string
+  medication_name: string
+  dose_mg: number
+}
+
+export interface AnalyticsCheckinRow {
+  day: string
+  steps: number | null
+  sleep_hours: number | null
+  appetite: number | null
+  side_effects: number | null
 }
 
 export interface AnalyticsDashboardData {
   daily: AnalyticsDailyRow[]
   exercises: AnalyticsExerciseRow[]
   meals: AnalyticsMealEntryRow[]
+  fasts: AnalyticsFastRow[]
+  measurements: AnalyticsMeasurementRow[]
+  doses: AnalyticsDoseRow[]
+  checkins: AnalyticsCheckinRow[]
 }
 
 export interface ExerciseOption {

@@ -695,6 +695,14 @@ h3 {
   margin: var(--space-sm) auto 0;
 }
 
+/* Analytics: the range tabs, with the week stepper under them when "Week" is picked. */
+.analytics-range-controls {
+  display: flex;
+  max-width: 560px;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
 .today-columns {
   display: flex;
   flex-direction: column;
@@ -994,6 +1002,288 @@ h3 {
   height: 0;
   border-top: 2px dashed var(--text-tertiary);
   border-radius: 0;
+}
+
+.analytics-legend-swatch.dashed[style] {
+  border-top-style: dashed;
+  border-top-width: 2px;
+}
+
+.analytics-legend-swatch.marker {
+  width: 0;
+  height: 12px;
+  border-left: 2px dashed var(--saffron);
+  border-radius: 0;
+}
+
+/* Weekly report card: a grade per area and one focus. */
+.report-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-sm);
+}
+
+.report-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.report-list li {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.report-list strong,
+.report-list small {
+  display: block;
+}
+
+.report-list strong {
+  font-size: var(--text-sm);
+}
+
+.report-list small {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  line-height: 1.35;
+}
+
+.report-grade {
+  display: inline-flex;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  background: var(--paper-muted);
+  color: var(--text-tertiary);
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.report-grade.overall {
+  width: 48px;
+  height: 48px;
+  font-size: var(--text-xl, 24px);
+}
+
+.report-grade.grade-A,
+.report-grade.grade-B {
+  background: color-mix(in srgb, var(--sage-deep) 18%, transparent);
+  color: var(--sage-deep);
+}
+
+.report-grade.grade-C {
+  background: color-mix(in srgb, var(--saffron) 22%, transparent);
+  color: var(--text-primary);
+}
+
+.report-grade.grade-D {
+  background: color-mix(in srgb, var(--terracotta) 20%, transparent);
+  color: var(--terracotta);
+}
+
+.report-focus,
+.analytics-callout {
+  margin: var(--space-md) 0 0;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--paper-muted);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.report-focus strong,
+.analytics-callout strong {
+  color: var(--text-primary);
+}
+
+.analytics-callout p {
+  margin: 4px 0 0;
+  font-size: var(--text-xs);
+}
+
+/* A square per day: weeks in columns, Monday at the top. */
+.heatmap {
+  display: grid;
+  grid-template-rows: repeat(7, auto);
+  grid-auto-flow: column;
+  gap: 3px;
+  margin-bottom: 12px;
+}
+
+.heatmap-cell {
+  aspect-ratio: 1;
+  border-radius: 3px;
+  background: var(--paper-muted);
+}
+
+.heatmap-cell.empty {
+  background: transparent;
+}
+
+.heatmap-cell.on {
+  background: var(--sage-deep);
+}
+
+.heatmap-cell.over {
+  background: var(--terracotta);
+}
+
+.heatmap-cell.other {
+  background: color-mix(in srgb, var(--sage-deep) 30%, var(--paper-muted));
+}
+
+/* Progress photos. */
+.photo-frame {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  border-radius: var(--radius-md);
+  background: var(--paper-muted);
+  object-fit: cover;
+}
+
+.photo-frame.photo-missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+.photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+  gap: var(--space-sm);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.photo-caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+}
+
+.photo-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+}
+
+.photo-compare figure {
+  margin: 0;
+}
+
+.photo-compare figcaption {
+  display: flex;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: 6px;
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+}
+
+.photo-compare figcaption strong {
+  color: var(--text-primary);
+}
+
+/* This period beside the one before it: label, value, change. */
+.analytics-compare {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.analytics-compare li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(96px, auto);
+  align-items: baseline;
+  gap: var(--space-sm);
+  padding: 10px 0;
+  border-top: 1px solid var(--divider);
+}
+
+.analytics-compare li:first-child {
+  border-top: 0;
+}
+
+.analytics-compare-label {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.analytics-compare strong {
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.analytics-compare-delta {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.analytics-compare-delta.up,
+.analytics-compare-delta.down {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+/* Weekly loss as a share of body weight, against the sustainable band. */
+.pace-gauge {
+  position: relative;
+  height: 10px;
+  margin-top: var(--space-sm);
+  border-radius: 999px;
+  background: var(--paper-muted);
+}
+
+.pace-gauge-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: var(--sage-deep);
+  opacity: 0.35;
+}
+
+.pace-gauge-marker {
+  position: absolute;
+  top: -4px;
+  width: 6px;
+  height: 18px;
+  border: 2px solid var(--paper-bright);
+  border-radius: 999px;
+  background: var(--terracotta);
+  transform: translateX(-50%);
+}
+
+.pace-gauge-scale {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin: 8px 0 var(--space-sm);
+  color: var(--text-tertiary);
+  font-size: var(--text-2xs);
 }
 
 .analytics-select {

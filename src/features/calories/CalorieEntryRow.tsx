@@ -64,7 +64,11 @@ export function CalorieEntryRow({ row, tone, time, editing, onEdit, onDone, onDe
             {error}
           </div>
         ) : (
-          <div className="row-meta">{time}</div>
+          <div className="row-meta">
+            {time}
+            {row.protein_g !== null && row.protein_g !== undefined &&
+              ` · ${Math.round(row.protein_g * 10) / 10} g protein`}
+          </div>
         )}
         {editing && (
           // On its own line under the name, so a phone-width row keeps the name readable.

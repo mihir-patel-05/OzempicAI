@@ -15,6 +15,7 @@ import { aiRoutes } from './routes/ai.js'
 import { analyticsRoutes } from './routes/analytics.js'
 import { connectionRoutes } from './routes/connections.js'
 import { fastingRoutes } from './routes/fasting.js'
+import { photoRoutes } from './routes/photos.js'
 import { profileRoutes } from './routes/profile.js'
 import { pushRoutes } from './routes/push.js'
 import { resourceRoutes } from './routes/resources.js'
@@ -105,6 +106,7 @@ data.use('*', async (c, next) => {
 })
 data.route('/', resourceRoutes)
 data.route('/', profileRoutes)
+data.route('/', photoRoutes)
 data.route('/', workoutRoutes)
 data.route('/', fastingRoutes)
 data.route('/', pushRoutes)

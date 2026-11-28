@@ -32,7 +32,55 @@ analyticsRoutes.get('/analytics', async (c) => {
       'select * from public.get_analytics_meal_entries($1::date, $2::date, $3::text)',
       args,
     )
-    return { daily: daily.rows, exercises: exercises.rows, meals: meals.rows }
+    // The functions above have already checked the dates and timezone.
+    const fasts = await db.query(
+      `select (ended_at at time zone $3)::date::text as day,
+              round(extract(epoch from ended_at - started_at) / 60)::int as minutes,
+              target_minutes
+         from public.fasts
+        where user_id = $4
+          and ended_at >= $1::date::timestamp at time zone $3
+          and ended_at < ($2::date + 1)::timestamp at time zone $3
+        order by ended_at`,
+      [...args, userId],
+    )
+    const measurements = await db.query(
+      `select (logged_at at time zone $3)::date::text as day,
+              waist_cm, hips_cm, body_fat_percent
+         from public.body_measurements
+        where user_id = $4
+          and logged_at >= $1::date::timestamp at time zone $3
+          and logged_at < ($2::date + 1)::timestamp at time zone $3
+        order by logged_at`,
+      [...args, userId],
+    )
+    // Doses from the two weeks before the range too, so its first days know
+    // how long it has been since the last one.
+    const doses = await db.query(
+      `select (taken_at at time zone $3)::date::text as day, medication_name, dose_mg
+         from public.medication_doses
+        where user_id = $4
+          and taken_at >= ($1::date - 14)::timestamp at time zone $3
+          and taken_at < ($2::date + 1)::timestamp at time zone $3
+        order by taken_at`,
+      [...args, userId],
+    )
+    const checkins = await db.query(
+      `select day::text as day, steps, sleep_hours, appetite, side_effects
+         from public.daily_checkins
+        where user_id = $3 and day >= $1::date and day <= $2::date
+        order by day`,
+      [start, end, userId],
+    )
+    return {
+      daily: daily.rows,
+      exercises: exercises.rows,
+      meals: meals.rows,
+      fasts: fasts.rows,
+      measurements: measurements.rows,
+      doses: doses.rows,
+      checkins: checkins.rows,
+    }
   })
   return c.json(data)
 })

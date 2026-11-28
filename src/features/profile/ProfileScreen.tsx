@@ -19,6 +19,14 @@ import {
   weightUnit,
 } from '../../lib/units'
 
+type SexChoice = 'female' | 'male' | 'unset'
+
+const SEX_OPTIONS: { value: SexChoice; label: string }[] = [
+  { value: 'female', label: 'Female' },
+  { value: 'male', label: 'Male' },
+  { value: 'unset', label: 'Not set' },
+]
+
 const UNIT_OPTIONS: { value: UnitSystem; label: string }[] = [
   { value: 'metric', label: 'Metric (kg · cm)' },
   { value: 'imperial', label: 'Imperial (lb · in)' },
@@ -35,10 +43,13 @@ export function ProfileScreen() {
   const [name, setName] = useState('')
   const [height, setHeight] = useState('')
   const [weight, setWeight] = useState('')
+  const [goalWeight, setGoalWeight] = useState('')
+  const [proteinGoal, setProteinGoal] = useState('')
   const [age, setAge] = useState('')
   const [calorieGoal, setCalorieGoal] = useState('2000')
   const [waterGoal, setWaterGoal] = useState('2500')
   const [unitSystem, setUnitSystem] = useState<UnitSystem>('metric')
+  const [sex, setSex] = useState<SexChoice>('unset')
   const [password, setPassword] = useState('')
   const [currentPassword, setCurrentPassword] = useState('')
   const email = session?.user.email ?? '—'
@@ -51,10 +62,13 @@ export function ProfileScreen() {
     setName(profile.data.name ?? '')
     setHeight(displayValue(profile.data.height_cm, (cm) => heightFromCm(cm, system)))
     setWeight(displayValue(profile.data.weight_kg, (kg) => weightFromKg(kg, system)))
+    setGoalWeight(displayValue(profile.data.goal_weight_kg, (kg) => weightFromKg(kg, system)))
+    setProteinGoal(profile.data.daily_protein_goal_g?.toString() ?? '')
     setAge(profile.data.age?.toString() ?? '')
     setCalorieGoal(profile.data.daily_calorie_goal.toString())
     setWaterGoal(profile.data.daily_water_goal_ml.toString())
     setUnitSystem(system)
+    setSex(profile.data.sex ?? 'unset')
   }, [profile.data])
 
   // Switching systems converts what is already typed in, so the fields keep
@@ -63,6 +77,7 @@ export function ProfileScreen() {
     if (next === unitSystem) return
     setHeight(convertField(height, (v) => heightFromCm(heightToCm(v, unitSystem), next)))
     setWeight(convertField(weight, (v) => weightFromKg(weightToKg(v, unitSystem), next)))
+    setGoalWeight(convertField(goalWeight, (v) => weightFromKg(weightToKg(v, unitSystem), next)))
     setUnitSystem(next)
   }
 
@@ -92,16 +107,21 @@ export function ProfileScreen() {
     try {
       const heightEntered = optionalNumber(height)
       const weightEntered = optionalNumber(weight)
+      const goalWeightEntered = optionalNumber(goalWeight)
       await updateProfile.mutateAsync({
         name: name.trim(),
         height_cm:
           heightEntered === null ? null : heightToCm(heightEntered, unitSystem),
         weight_kg:
           weightEntered === null ? null : weightToKg(weightEntered, unitSystem),
+        goal_weight_kg:
+          goalWeightEntered === null ? null : weightToKg(goalWeightEntered, unitSystem),
         age: optionalInteger(age),
         daily_calorie_goal: calories,
         daily_water_goal_ml: water,
+        daily_protein_goal_g: optionalInteger(proteinGoal),
         unit_system: unitSystem,
+        sex: sex === 'unset' ? null : sex,
       })
       setSuccess('Profile and daily goals saved.')
     } catch (err) {
@@ -152,7 +172,19 @@ export function ProfileScreen() {
                 <Field label={`Height (${heightUnit(unitSystem)})`} value={height} onChange={setHeight} type="number" inputMode="decimal" placeholder={heightUnit(unitSystem)} min="1" step="0.1" />
                 <Field label={`Current weight (${weightUnit(unitSystem)})`} value={weight} onChange={setWeight} type="number" inputMode="decimal" placeholder={weightUnit(unitSystem)} min="1" step="0.1" />
               </div>
-              <Field label="Age" value={age} onChange={setAge} type="number" inputMode="numeric" placeholder="Optional" min="1" max="130" />
+              <div style={twoColumns}>
+                <Field label={`Goal weight (${weightUnit(unitSystem)})`} value={goalWeight} onChange={setGoalWeight} type="number" inputMode="decimal" placeholder="Optional" min="1" step="0.1" />
+                <Field label="Age" value={age} onChange={setAge} type="number" inputMode="numeric" placeholder="Optional" min="1" max="130" />
+              </div>
+              <div>
+                <div style={{ marginBottom: 6 }}>
+                  <CapsLabel>Sex</CapsLabel>
+                </div>
+                <SegmentedPicker options={SEX_OPTIONS} value={sex} onChange={setSex} ariaLabel="Sex" />
+                <span style={{ display: 'block', marginTop: 6, fontSize: 'var(--text-xs)', color: 'var(--text-tertiary)' }}>
+                  Used with height, weight and age to estimate the calories you burn.
+                </span>
+              </div>
               <h3
                 style={{
                   margin: 'var(--space-xs) 0 calc(-1 * var(--space-xs))',
@@ -169,6 +201,7 @@ export function ProfileScreen() {
                 <Field label="Calories" value={calorieGoal} onChange={setCalorieGoal} type="number" inputMode="numeric" placeholder="kcal" min="1" />
                 <Field label="Water" value={waterGoal} onChange={setWaterGoal} type="number" inputMode="numeric" placeholder="ml" min="1" />
               </div>
+              <Field label="Protein (g)" value={proteinGoal} onChange={setProteinGoal} type="number" inputMode="numeric" placeholder="Optional" min="1" max="1000" hint="Analytics shows how often you reach it." />
               <PrimaryButton type="submit" loading={updateProfile.isPending}>Save changes</PrimaryButton>
             </form>
           )}

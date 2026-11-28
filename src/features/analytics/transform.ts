@@ -153,6 +153,74 @@ export interface EnergyBalanceSummary {
   insufficientReason: string | null
 }
 
+/** Shortest stretch of weight entries a rate of change is worked out from. */
+export const PROJECTION_MIN_SPAN_DAYS = 10
+export const PROJECTION_MIN_ENTRIES = 4
+
+/** Weekly loss, as a share of body weight, generally considered sustainable. */
+export const SAFE_LOSS_PERCENT = { min: 0.25, max: 1 }
+
+/** Below this weekly change (% of body weight) the trend counts as flat. */
+const FLAT_PERCENT = 0.1
+
+/** A projection further out than this says more about noise than progress. */
+const MAX_PROJECTION_DAYS = 365 * 3
+
+export type WeightPace = 'gaining' | 'flat' | 'slow' | 'steady' | 'fast'
+
+export interface WeightProjection {
+  /** Change per week from a line fitted through every entry; negative is losing. */
+  ratePerWeekKg: number
+  /** Weekly loss as a share of current weight; negative when gaining. */
+  lossPercentPerWeek: number
+  pace: WeightPace
+  /** Latest seven-day trend weight. */
+  currentKg: number
+  spanDays: number
+  entries: number
+  goalKg: number | null
+  /** Goal minus current: negative while there is weight left to lose. */
+  remainingKg: number | null
+  goalReached: boolean
+  /** When the trend reaches the goal at this rate; null if it is heading away or too far off. */
+  projectedDay: string | null
+  daysToGoal: number | null
+}
+
+export interface WeightProjectionResult {
+  projection: WeightProjection | null
+  insufficientReason: string | null
+}
+
+export type ComparisonKey = 'weight' | 'calories' | 'protein' | 'workouts' | 'water'
+
+export interface ComparisonRow {
+  key: ComparisonKey
+  current: number | null
+  previous: number | null
+  /** current minus previous, when both periods have data. */
+  delta: number | null
+}
+
+export interface ProteinPoint {
+  day: string
+  protein: number
+}
+
+export interface ProteinSummary {
+  /** One point per day that has protein on at least one entry. */
+  points: ProteinPoint[]
+  loggedDays: number
+  averageGrams: number | null
+  gramsPerKg: number | null
+  daysOnGoal: number
+  /** Share of calories from protein (4 kcal per gram) on those days. */
+  percentOfCalories: number | null
+  entriesWithProtein: number
+  /** Entries on protein-logged days, so gaps in a day are visible. */
+  entriesOnLoggedDays: number
+}
+
 export function buildOverview(rows: AnalyticsDailyRow[]): OverviewSummary {
   const totalWorkouts = sum(rows, (row) => row.workout_count)
   const totalWorkoutMinutes = sum(rows, (row) => row.workout_minutes)
@@ -542,6 +610,177 @@ export function buildEnergyBalance(
   return summary
 }
 
+/**
+ * How fast weight is changing and when it reaches the goal. The rate is the
+ * slope of a line fitted through every entry, so one odd weigh-in at either
+ * end doesn't swing it the way first-minus-last would.
+ */
+export function buildWeightProjection(
+  rows: AnalyticsDailyRow[],
+  goalKg: number | null,
+): WeightProjectionResult {
+  const points = buildWeightSummary(rows).points
+  const first = points[0]
+  const last = points.at(-1)
+  if (!first || !last) {
+    return { projection: null, insufficientReason: 'Log your weight to see your pace.' }
+  }
+
+  const spanDays = daysBetween(first.day, last.day)
+  if (points.length < PROJECTION_MIN_ENTRIES || spanDays < PROJECTION_MIN_SPAN_DAYS) {
+    return {
+      projection: null,
+      insufficientReason: `Needs at least ${PROJECTION_MIN_ENTRIES} weigh-ins across ${PROJECTION_MIN_SPAN_DAYS} days.`,
+    }
+  }
+
+  const xs = points.map((point) => daysBetween(first.day, point.day))
+  const ys = points.map((point) => point.weightKg)
+  const meanX = average(xs)!
+  const meanY = average(ys)!
+  const slopePerDay =
+    xs.reduce((total, x, index) => total + (x - meanX) * (ys[index] - meanY), 0) /
+    sum(xs, (x) => (x - meanX) ** 2)
+
+  const currentKg = last.trendKg
+  const ratePerWeekKg = slopePerDay * 7
+  const lossPercentPerWeek = (-ratePerWeekKg / currentKg) * 100
+  const pace: WeightPace =
+    lossPercentPerWeek < -FLAT_PERCENT
+      ? 'gaining'
+      : lossPercentPerWeek <= FLAT_PERCENT
+        ? 'flat'
+        : lossPercentPerWeek < SAFE_LOSS_PERCENT.min
+          ? 'slow'
+          : lossPercentPerWeek <= SAFE_LOSS_PERCENT.max
+            ? 'steady'
+            : 'fast'
+
+  const remainingKg = goalKg === null ? null : goalKg - currentKg
+  // A loss goal is met at or below it; a gain goal at or above it.
+  const goalReached =
+    goalKg !== null && (goalKg <= first.weightKg ? currentKg <= goalKg : currentKg >= goalKg)
+  let daysToGoal: number | null = null
+  if (remainingKg !== null && !goalReached && remainingKg * slopePerDay > 0) {
+    const days = Math.ceil(remainingKg / slopePerDay)
+    if (days <= MAX_PROJECTION_DAYS) daysToGoal = days
+  }
+
+  return {
+    projection: {
+      ratePerWeekKg,
+      lossPercentPerWeek,
+      pace,
+      currentKg,
+      spanDays,
+      entries: points.length,
+      goalKg,
+      remainingKg,
+      goalReached,
+      projectedDay: daysToGoal === null ? null : shiftDay(last.day, daysToGoal),
+      daysToGoal,
+    },
+    insufficientReason: null,
+  }
+}
+
+/** This period's headline numbers beside the period before it. */
+export function buildPeriodComparison(
+  current: { daily: AnalyticsDailyRow[]; meals: AnalyticsMealEntryRow[] },
+  previous: { daily: AnalyticsDailyRow[]; meals: AnalyticsMealEntryRow[] },
+): ComparisonRow[] {
+  const measure = (
+    data: { daily: AnalyticsDailyRow[]; meals: AnalyticsMealEntryRow[] },
+  ): Record<ComparisonKey, number | null> => {
+    const hasLogs = data.daily.some(
+      (row) => row.workout_count > 0 || row.calorie_entries > 0 || row.weight_kg !== null,
+    )
+    return {
+      weight: average(
+        data.daily.flatMap((row) => (row.weight_kg === null ? [] : [row.weight_kg])),
+      ),
+      calories: average(
+        data.daily
+          .filter((row) => row.calorie_entries > 0)
+          .map((row) => row.calories_logged),
+      ),
+      protein: buildProteinSummary(data.meals, null, null).averageGrams,
+      // No workouts in a period that has other logs is a real zero, not a gap.
+      workouts: hasLogs ? sum(data.daily, (row) => row.workout_count) : null,
+      water: average(
+        data.daily.filter((row) => row.water_entries > 0).map((row) => row.water_ml),
+      ),
+    }
+  }
+
+  const now = measure(current)
+  const before = measure(previous)
+  const keys: ComparisonKey[] = ['weight', 'calories', 'protein', 'workouts', 'water']
+  return keys.map((key) => ({
+    key,
+    current: now[key],
+    previous: before[key],
+    delta:
+      now[key] === null || before[key] === null ? null : now[key]! - before[key]!,
+  }))
+}
+
+/**
+ * Protein per day. Only days with protein on at least one entry count, so
+ * days logged before protein was tracked don't read as zero.
+ */
+export function buildProteinSummary(
+  meals: AnalyticsMealEntryRow[],
+  goalGrams: number | null,
+  weightKg: number | null,
+): ProteinSummary {
+  const byDay = new Map<
+    string,
+    { protein: number; calories: number; withProtein: number; entries: number }
+  >()
+  for (const meal of meals) {
+    const day = byDay.get(meal.day) ?? {
+      protein: 0,
+      calories: 0,
+      withProtein: 0,
+      entries: 0,
+    }
+    day.entries += 1
+    day.calories += meal.calories
+    if (meal.protein_g !== null) {
+      day.protein += meal.protein_g
+      day.withProtein += 1
+    }
+    byDay.set(meal.day, day)
+  }
+
+  const logged = [...byDay.entries()]
+    .filter(([, day]) => day.withProtein > 0)
+    .sort(([a], [b]) => a.localeCompare(b))
+  const averageGrams = average(logged.map(([, day]) => day.protein))
+  const calories = sum(logged, ([, day]) => day.calories)
+
+  return {
+    points: logged.map(([day, { protein }]) => ({ day, protein })),
+    loggedDays: logged.length,
+    averageGrams,
+    gramsPerKg:
+      averageGrams === null || weightKg === null || weightKg <= 0
+        ? null
+        : averageGrams / weightKg,
+    daysOnGoal:
+      goalGrams === null
+        ? 0
+        : logged.filter(([, day]) => day.protein >= goalGrams).length,
+    percentOfCalories:
+      calories > 0
+        ? (sum(logged, ([, day]) => day.protein) * 4 * 100) / calories
+        : null,
+    entriesWithProtein: sum(logged, ([, day]) => day.withProtein),
+    entriesOnLoggedDays: sum(logged, ([, day]) => day.entries),
+  }
+}
+
 /** Average of each point and the points in the six calendar days before it. */
 function rollingAverage(points: { day: string; value: number }[]): number[] {
   return points.map((point) => {
@@ -574,6 +813,19 @@ function weekKey(day: string): string {
   const daysFromMonday = weekday === 0 ? 6 : weekday - 1
   date.setUTCDate(date.getUTCDate() - daysFromMonday)
   return date.toISOString().slice(0, 10)
+}
+
+function daysBetween(from: string, to: string): number {
+  return Math.round(
+    (dateKeyToUtc(to).getTime() - dateKeyToUtc(from).getTime()) / DAY_MS,
+  )
+}
+
+/** The day key `days` after `day`. */
+export function shiftDay(day: string, days: number): string {
+  return new Date(dateKeyToUtc(day).getTime() + days * DAY_MS)
+    .toISOString()
+    .slice(0, 10)
 }
 
 function dateKeyToUtc(day: string): Date {

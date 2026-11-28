@@ -40,10 +40,15 @@ export interface UserProfile {
   name: string
   height_cm: number | null
   weight_kg: number | null
+  /** The weight the user is working towards; drives the Analytics projection. */
+  goal_weight_kg: number | null
   age: number | null
   daily_calorie_goal: number
   daily_water_goal_ml: number
+  daily_protein_goal_g: number | null
   unit_system: UnitSystem
+  /** Only used to estimate energy needs in Analytics. */
+  sex: 'female' | 'male' | null
   /** IANA timezone, kept in sync by the app; read by MCP tools. */
   timezone: string | null
   created_at: string
@@ -54,6 +59,8 @@ export interface CalorieLog {
   user_id: string
   food_name: string
   calories: number
+  /** Grams of protein, when the user entered it. */
+  protein_g: number | null
   meal_type: MealType
   logged_at: string
 }
@@ -112,6 +119,46 @@ export interface WeightLog {
   user_id: string
   weight_kg: number
   logged_at: string
+}
+
+/** Tape-measure and body-fat readings; at least one is set. Lengths are centimetres. */
+export interface BodyMeasurement {
+  id: string
+  user_id: string
+  waist_cm: number | null
+  hips_cm: number | null
+  body_fat_percent: number | null
+  logged_at: string
+}
+
+export interface MedicationDose {
+  id: string
+  user_id: string
+  medication_name: string
+  dose_mg: number
+  taken_at: string
+}
+
+/** One per calendar day. Ratings run 1 to 5; anything not entered is null. */
+export interface DailyCheckin {
+  id: string
+  user_id: string
+  /** YYYY-MM-DD */
+  day: string
+  steps: number | null
+  sleep_hours: number | null
+  /** 1 very low … 5 very high. */
+  appetite: number | null
+  /** 1 none … 5 severe. */
+  side_effects: number | null
+}
+
+/** A progress photo's dates; the image itself is fetched separately. */
+export interface ProgressPhoto {
+  id: string
+  /** YYYY-MM-DD */
+  taken_on: string
+  created_at: string
 }
 
 /** An intermittent fast (server/migrations/00021_fasts.sql). Running while ended_at is null. */

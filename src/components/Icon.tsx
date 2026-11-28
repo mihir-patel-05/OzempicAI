@@ -20,8 +20,21 @@ export type IconName =
   | 'chat'
   | 'pencil'
   | 'timer'
+  | 'ruler'
+  | 'pill'
+  | 'moon'
+  | 'camera'
 
 const PATHS: Record<IconName, JSX.Element> = {
+  ruler: <path d="M3 8h18v8H3zM7 8v3M11 8v4M15 8v3M19 8v4" />,
+  pill: <path d="M10.5 20.5a5 5 0 0 1-7-7l7-7a5 5 0 0 1 7 7l-7 7ZM8.5 8.5l7 7" />,
+  moon: <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" />,
+  camera: (
+    <>
+      <path d="M4 8h3l1.5-2.5h7L17 8h3v11H4z" />
+      <circle cx="12" cy="13" r="3.5" />
+    </>
+  ),
   trash: <path d="M4 7h16M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M6.5 7l.9 12.1A2 2 0 0 0 9.4 21h5.2a2 2 0 0 0 2-1.9L17.5 7M10 11v6M14 11v6" />,
   close: <path d="M6 6l12 12M18 6 6 18" />,
   plus: <path d="M12 5v14M5 12h14" />,

@@ -9,10 +9,13 @@ const UPDATABLE: FieldRules = {
   name: text(MAX_NAME_CHARS),
   height_cm: num(0, 400, true),
   weight_kg: num(0, 2000, true),
+  goal_weight_kg: num(0.1, 2000, true),
   age: int(0, 150, true),
   daily_calorie_goal: int(1, 100_000),
   daily_water_goal_ml: int(1, 100_000),
+  daily_protein_goal_g: int(1, 1000, true),
   unit_system: oneOf(['metric', 'imperial']),
+  sex: oneOf(['female', 'male'], true),
   timezone: text(64),
 }
 

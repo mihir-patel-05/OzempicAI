@@ -17,6 +17,10 @@ import { ExerciseScreen } from './features/exercise/ExerciseScreen'
 import { HeartRateScreen } from './features/heartRate/HeartRateScreen'
 import { WorkoutTrackerScreen } from './features/workouts/WorkoutTrackerScreen'
 import { FastingScreen } from './features/fasting/FastingScreen'
+import { CheckinScreen } from './features/checkin/CheckinScreen'
+import { MeasurementsScreen } from './features/measurements/MeasurementsScreen'
+import { MedicationScreen } from './features/medication/MedicationScreen'
+import { PhotosScreen } from './features/photos/PhotosScreen'
 
 const CoachScreen = lazy(() =>
   import('./features/coach/CoachScreen').then((module) => ({
@@ -59,6 +63,10 @@ export function App() {
                   <Route path="log/exercise" element={<ExerciseScreen />} />
                   <Route path="log/workout" element={<WorkoutTrackerScreen />} />
                   <Route path="log/heart-rate" element={<HeartRateScreen />} />
+                  <Route path="log/check-in" element={<CheckinScreen />} />
+                  <Route path="log/measurements" element={<MeasurementsScreen />} />
+                  <Route path="log/medication" element={<MedicationScreen />} />
+                  <Route path="log/photos" element={<PhotosScreen />} />
                   <Route path="plans" element={<PlansScreen />} />
                   <Route path="fasting" element={<FastingScreen />} />
                   <Route

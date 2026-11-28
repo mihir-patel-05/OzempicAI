@@ -9,6 +9,10 @@ export const LOG_ITEMS: { to: string; label: string; hint: string; icon: IconNam
   { to: '/log/exercise', label: 'Exercise', hint: 'Cardio & quick activity', icon: 'run', tone: 'var(--ember)' },
   { to: '/log/weight', label: 'Weight', hint: 'Follow your trend', icon: 'scale', tone: 'var(--sage-deep)' },
   { to: '/log/heart-rate', label: 'Heart rate', hint: 'Save a BPM reading', icon: 'heart', tone: 'var(--plum)' },
+  { to: '/log/check-in', label: 'Daily check-in', hint: 'Steps, sleep & appetite', icon: 'moon', tone: 'var(--plum)' },
+  { to: '/log/measurements', label: 'Measurements', hint: 'Waist, hips & body fat', icon: 'ruler', tone: 'var(--sage-deep)' },
+  { to: '/log/medication', label: 'Medication', hint: 'Doses you have taken', icon: 'pill', tone: 'var(--saffron)' },
+  { to: '/log/photos', label: 'Progress photo', hint: 'See the change over time', icon: 'camera', tone: 'var(--terracotta)' },
 ]
 
 /** Bottom sheet (centred dialog on desktop) for logging anything from any screen. */

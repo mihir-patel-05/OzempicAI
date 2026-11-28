@@ -15,6 +15,13 @@ export interface ChartSeries {
   dataKey: string
   label: string
   color: string
+  /** Draw the line dashed, for projections rather than logged values. */
+  dashed?: boolean
+}
+
+interface ChartReferenceLine {
+  value: number
+  label: string
 }
 
 interface AnalyticsChartProps {
@@ -27,10 +34,14 @@ interface AnalyticsChartProps {
   tooltipLabelFormatter?: (value: string) => string
   /** Counts (e.g. workouts) should never show fractional ticks. */
   integerTicks?: boolean
+  referenceLine?: ChartReferenceLine
 }
 
 interface AnalyticsLineChartProps extends AnalyticsChartProps {
-  referenceLine?: { value: number; label: string }
+  /** Vertical lines at x values already in the data, e.g. medication doses. */
+  markers?: { x: string; label?: string }[]
+  /** What the markers stand for, shown in the legend. */
+  markerLabel?: string
 }
 
 interface AnalyticsBarChartProps extends AnalyticsChartProps {
@@ -47,10 +58,16 @@ export function AnalyticsLineChart({
   tooltipLabelFormatter = formatLongDate,
   referenceLine,
   integerTicks = false,
+  markers = [],
+  markerLabel,
 }: AnalyticsLineChartProps) {
   return (
     <>
-      <ChartLegend series={series} referenceLine={referenceLine} />
+      <ChartLegend
+        series={series}
+        referenceLine={referenceLine}
+        markerLabel={markers.length > 0 ? markerLabel : undefined}
+      />
       <div className="analytics-chart" role="img" aria-label={ariaLabel}>
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={data} margin={CHART_MARGIN}>
@@ -88,6 +105,19 @@ export function AnalyticsLineChart({
                 ifOverflow="extendDomain"
               />
             )}
+            {markers.map((marker) => (
+              <ReferenceLine
+                key={`${marker.x}-${marker.label ?? ''}`}
+                x={marker.x}
+                stroke="var(--saffron)"
+                strokeDasharray="2 3"
+                label={
+                  marker.label
+                    ? { value: marker.label, position: 'insideTopLeft', fontSize: 10, fill: 'var(--text-secondary)' }
+                    : undefined
+                }
+              />
+            ))}
             {series.map((item) => (
               <Line
                 key={item.dataKey}
@@ -96,6 +126,7 @@ export function AnalyticsLineChart({
                 name={item.dataKey}
                 stroke={item.color}
                 strokeWidth={2.5}
+                strokeDasharray={item.dashed ? '5 5' : undefined}
                 dot={data.length <= 12 ? { r: 3, strokeWidth: 0 } : false}
                 activeDot={{ r: 4, strokeWidth: 0 }}
                 connectNulls={false}
@@ -118,10 +149,11 @@ export function AnalyticsBarChart({
   tooltipLabelFormatter = formatLongDate,
   stacked = false,
   integerTicks = false,
+  referenceLine,
 }: AnalyticsBarChartProps) {
   return (
     <>
-      <ChartLegend series={series} />
+      <ChartLegend series={series} referenceLine={referenceLine} />
       <div className="analytics-chart" role="img" aria-label={ariaLabel}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data} margin={CHART_MARGIN}>
@@ -150,6 +182,14 @@ export function AnalyticsBarChart({
               ]}
               contentStyle={tooltipStyle}
             />
+            {referenceLine && (
+              <ReferenceLine
+                y={referenceLine.value}
+                stroke="var(--text-tertiary)"
+                strokeDasharray="4 4"
+                ifOverflow="extendDomain"
+              />
+            )}
             {series.map((item, index) => (
               <Bar
                 key={item.dataKey}
@@ -174,16 +214,21 @@ export function AnalyticsBarChart({
 function ChartLegend({
   series,
   referenceLine,
+  markerLabel,
 }: {
   series: ChartSeries[]
   referenceLine?: { label: string }
+  markerLabel?: string
 }) {
-  if (series.length < 2 && !referenceLine) return null
+  if (series.length < 2 && !referenceLine && !markerLabel) return null
   return (
     <ul className="analytics-legend">
       {series.map((item) => (
         <li key={item.dataKey}>
-          <span className="analytics-legend-swatch" style={{ background: item.color }} />
+          <span
+            className={`analytics-legend-swatch${item.dashed ? ' dashed' : ''}`}
+            style={item.dashed ? { borderColor: item.color } : { background: item.color }}
+          />
           {item.label}
         </li>
       ))}
@@ -191,6 +236,12 @@ function ChartLegend({
         <li>
           <span className="analytics-legend-swatch dashed" />
           {referenceLine.label}
+        </li>
+      )}
+      {markerLabel && (
+        <li>
+          <span className="analytics-legend-swatch marker" />
+          {markerLabel}
         </li>
       )}
     </ul>
