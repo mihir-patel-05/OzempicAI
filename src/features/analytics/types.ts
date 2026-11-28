@@ -55,6 +55,8 @@ export interface AnalyticsMealEntryRow {
   iso_dow: number
   meal_type: MealType
   calories: number
+  /** Grams of protein, or null when it wasn't entered. */
+  protein_g: number | null
 }
 
 export interface AnalyticsDashboardData {

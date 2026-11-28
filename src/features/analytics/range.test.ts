@@ -3,6 +3,7 @@ import { describe, it } from 'node:test'
 import {
   getAnalyticsDateRange,
   getWeekDateRange,
+  previousDateRange,
   resolveWeekStart,
   weekLabel,
   weekStartKey,
@@ -67,5 +68,25 @@ describe('week ranges', () => {
     assert.equal(weekLabel('2026-11-23', '2026-11-28'), 'This week')
     assert.equal(weekLabel('2026-11-16', '2026-11-28'), 'Last week')
     assert.match(weekLabel('2026-11-02', '2026-11-28'), /2.*8/)
+  })
+})
+
+describe('previousDateRange', () => {
+  it('compares a part-way week with the full week before', () => {
+    const week = getWeekDateRange('2026-11-23', '2026-11-25')
+    assert.deepEqual(previousDateRange(week, true), {
+      start: '2026-11-16',
+      end: '2026-11-22',
+      days: 7,
+    })
+  })
+
+  it('steps a rolling range back by its own length', () => {
+    const range = getAnalyticsDateRange('30d', new Date(2026, 8, 20, 12))
+    assert.deepEqual(previousDateRange(range, false), {
+      start: '2026-07-23',
+      end: '2026-08-21',
+      days: 30,
+    })
   })
 })

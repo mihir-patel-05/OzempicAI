@@ -12,3 +12,17 @@ export function parseCalories(value: string): number | null {
   const rounded = Math.max(1, Math.round(n))
   return rounded > MAX_CALORIES ? null : rounded
 }
+
+/** The API's limit on one entry's protein, in grams. */
+export const MAX_PROTEIN_G = 1000
+
+/**
+ * Grams of protein from what was typed, to one decimal. Blank is null (not
+ * entered); anything unusable is undefined so the form can refuse it.
+ */
+export function parseProtein(value: string): number | null | undefined {
+  if (value.trim() === '') return null
+  const n = Number(value)
+  if (!Number.isFinite(n) || n < 0 || n > MAX_PROTEIN_G) return undefined
+  return Math.round(n * 10) / 10
+}

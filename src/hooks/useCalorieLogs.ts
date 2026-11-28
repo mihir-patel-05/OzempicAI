@@ -26,6 +26,8 @@ export function useCalorieLogsForDay(dateKey: string) {
 interface LogCalorieInput {
   food_name: string
   calories: number
+  /** Grams of protein; leave out when unknown. */
+  protein_g?: number | null
   meal_type: MealType
   logged_at?: string
 }
@@ -44,6 +46,7 @@ export function useLogCalorie() {
           food_name: input.food_name,
           calories: input.calories,
           meal_type: input.meal_type,
+          ...(input.protein_g != null ? { protein_g: input.protein_g } : {}),
           ...(input.logged_at ? { logged_at: input.logged_at } : {}),
         },
       })

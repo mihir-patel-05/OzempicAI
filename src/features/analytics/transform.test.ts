@@ -9,8 +9,11 @@ import {
   buildMealSplit,
   buildMealTiming,
   buildOverview,
+  buildPeriodComparison,
+  buildProteinSummary,
   buildStrengthSummary,
   buildWeeklyStrengthVolume,
+  buildWeightProjection,
   buildWeightSummary,
   buildWellnessSummary,
   getExerciseOptions,
@@ -291,6 +294,118 @@ describe('analytics transforms', () => {
   })
 })
 
+describe('weight pace and projection', () => {
+  // 90 kg falling 0.1 kg a day: 0.7 kg, or about 0.8% of body weight, a week.
+  const losing = Array.from({ length: 15 }, (_, index) =>
+    daily(`2026-09-${String(index + 1).padStart(2, '0')}`, {
+      weight_kg: 90 - index * 0.1,
+    }),
+  )
+
+  it('fits a weekly rate and projects the goal date', () => {
+    const { projection } = buildWeightProjection(losing, 85)
+
+    assert.ok(projection)
+    assert.ok(Math.abs(projection.ratePerWeekKg - -0.7) < 1e-9)
+    assert.equal(projection.pace, 'steady')
+    assert.equal(projection.spanDays, 14)
+    // The trend sits at 88.9 kg on Sep 15; 3.9 kg at 0.1 kg a day is 39 days.
+    assert.equal(projection.daysToGoal, 39)
+    assert.equal(projection.projectedDay, '2026-10-24')
+    assert.equal(projection.goalReached, false)
+  })
+
+  it('flags loss faster than one percent a week', () => {
+    const rows = losing.map((row, index) => ({ ...row, weight_kg: 90 - index * 0.2 }))
+    assert.equal(buildWeightProjection(rows, null).projection?.pace, 'fast')
+  })
+
+  it('gives no goal date when the trend heads away from the goal', () => {
+    const rows = losing.map((row, index) => ({ ...row, weight_kg: 90 + index * 0.1 }))
+    const { projection } = buildWeightProjection(rows, 85)
+
+    assert.equal(projection?.pace, 'gaining')
+    assert.equal(projection?.projectedDay, null)
+  })
+
+  it('reports a goal already reached', () => {
+    const { projection } = buildWeightProjection(losing, 89.5)
+    assert.equal(projection?.goalReached, true)
+    assert.equal(projection?.projectedDay, null)
+  })
+
+  it('waits for enough weigh-ins before estimating', () => {
+    const result = buildWeightProjection(losing.slice(0, 6), 85)
+    assert.equal(result.projection, null)
+    assert.match(result.insufficientReason ?? '', /10 days/)
+  })
+})
+
+describe('period comparison', () => {
+  it('compares averages on logged days and total workouts', () => {
+    const current = {
+      daily: [
+        daily('2026-09-08', { weight_kg: 89, calories_logged: 1800, calorie_entries: 2, workout_count: 1 }),
+        daily('2026-09-09', { weight_kg: 88, calories_logged: 2000, calorie_entries: 3 }),
+        daily('2026-09-10'),
+      ],
+      meals: [meal('2026-09-08', 720, 'lunch', 600, 40)],
+    }
+    const previous = {
+      daily: [
+        daily('2026-09-01', { weight_kg: 90, calories_logged: 2200, calorie_entries: 2, workout_count: 3 }),
+      ],
+      meals: [],
+    }
+    const rows = Object.fromEntries(
+      buildPeriodComparison(current, previous).map((row) => [row.key, row]),
+    )
+
+    assert.equal(rows.weight.delta, -1.5)
+    assert.equal(rows.calories.delta, -300)
+    assert.equal(rows.workouts.delta, -2)
+    // Protein and water were not logged before, so there is nothing to compare.
+    assert.equal(rows.protein.current, 40)
+    assert.equal(rows.protein.delta, null)
+    assert.equal(rows.water.current, null)
+  })
+})
+
+describe('protein summary', () => {
+  it('counts only days with protein and measures against goal and weight', () => {
+    const summary = buildProteinSummary(
+      [
+        meal('2026-09-01', 480, 'breakfast', 400, 30),
+        meal('2026-09-01', 780, 'lunch', 600, 50),
+        meal('2026-09-01', 900, 'snack', 200),
+        meal('2026-09-02', 480, 'breakfast', 500, 120),
+        meal('2026-09-03', 480, 'breakfast', 500),
+      ],
+      100,
+      80,
+    )
+
+    assert.deepEqual(summary.points, [
+      { day: '2026-09-01', protein: 80 },
+      { day: '2026-09-02', protein: 120 },
+    ])
+    assert.equal(summary.loggedDays, 2)
+    assert.equal(summary.averageGrams, 100)
+    assert.equal(summary.gramsPerKg, 1.25)
+    assert.equal(summary.daysOnGoal, 1)
+    assert.equal(summary.entriesWithProtein, 3)
+    assert.equal(summary.entriesOnLoggedDays, 4)
+    // 200 g of protein is 800 kcal of the 1,700 logged on those two days.
+    assert.equal(Math.round(summary.percentOfCalories ?? 0), 47)
+  })
+
+  it('is empty when no entry has protein', () => {
+    const summary = buildProteinSummary([meal('2026-09-01', 480, 'lunch', 400)], 100, 80)
+    assert.equal(summary.loggedDays, 0)
+    assert.equal(summary.averageGrams, null)
+  })
+})
+
 function daily(
   day: string,
   overrides: Partial<AnalyticsDailyRow> = {},
@@ -351,6 +466,7 @@ function meal(
   minuteOfDay: number,
   mealType: MealType,
   calories: number,
+  proteinG: number | null = null,
 ): AnalyticsMealEntryRow {
   return {
     day,
@@ -358,5 +474,6 @@ function meal(
     iso_dow: ((new Date(`${day}T00:00:00Z`).getUTCDay() + 6) % 7) + 1,
     meal_type: mealType,
     calories,
+    protein_g: proteinG,
   }
 }

@@ -18,7 +18,7 @@ import { useNow } from '../../hooks/useNow'
 import { toLocalDateKey } from '../../lib/date'
 import { atTimeOn, dayLabel, dayPhrase, resolveDayParam } from './day'
 import { DayPicker } from './DayPicker'
-import { parseCalories } from './calories'
+import { parseCalories, parseProtein } from './calories'
 import { CalorieEntryRow } from './CalorieEntryRow'
 
 const MEAL_OPTIONS: { value: MealType; label: string }[] = [
@@ -51,6 +51,7 @@ export function CalorieScreen() {
 
   const [foodName, setFoodName] = useState('')
   const [calories, setCalories] = useState('')
+  const [protein, setProtein] = useState('')
   const [mealType, setMealType] = useState<MealType>(defaultMealForNow())
   const [mealTouched, setMealTouched] = useState(false)
   const [eatenAt, setEatenAt] = useState(currentTimeValue)
@@ -73,7 +74,9 @@ export function CalorieScreen() {
     : null
 
   const roundedCalories = parseCalories(calories)
-  const canSubmit = foodName.trim().length > 0 && roundedCalories !== null
+  const proteinGrams = parseProtein(protein)
+  const canSubmit =
+    foodName.trim().length > 0 && roundedCalories !== null && proteinGrams !== undefined
 
   function selectDay(key: string) {
     const next = new URLSearchParams(params)
@@ -102,11 +105,13 @@ export function CalorieScreen() {
       await logCalorie.mutateAsync({
         food_name: foodName.trim(),
         calories: roundedCalories,
+        protein_g: proteinGrams,
         meal_type: mealType,
         logged_at: eatenDate.toISOString(),
       })
       setFoodName('')
       setCalories('')
+      setProtein('')
       setEatenAt(currentTimeValue())
       setMealTouched(false)
     } catch (err) {
@@ -202,13 +207,23 @@ export function CalorieScreen() {
                   placeholder="kcal"
                 />
                 <Field
-                  label="Eaten at"
-                  value={eatenAt}
-                  onChange={onEatenAtChange}
-                  type="time"
-                  hint={label}
+                  label="Protein (g)"
+                  value={protein}
+                  onChange={setProtein}
+                  type="number"
+                  inputMode="decimal"
+                  placeholder="Optional"
+                  min="0"
+                  step="0.1"
                 />
               </div>
+              <Field
+                label="Eaten at"
+                value={eatenAt}
+                onChange={onEatenAtChange}
+                type="time"
+                hint={label}
+              />
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
                 <CapsLabel>Meal</CapsLabel>
                 <SegmentedPicker

@@ -21,9 +21,11 @@ export type UpdateProfileInput = Pick<
   | 'name'
   | 'height_cm'
   | 'weight_kg'
+  | 'goal_weight_kg'
   | 'age'
   | 'daily_calorie_goal'
   | 'daily_water_goal_ml'
+  | 'daily_protein_goal_g'
   | 'unit_system'
 >
 

@@ -1004,6 +1004,95 @@ h3 {
   border-radius: 0;
 }
 
+.analytics-legend-swatch.dashed[style] {
+  border-top-style: dashed;
+  border-top-width: 2px;
+}
+
+/* This period beside the one before it: label, value, change. */
+.analytics-compare {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.analytics-compare li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(96px, auto);
+  align-items: baseline;
+  gap: var(--space-sm);
+  padding: 10px 0;
+  border-top: 1px solid var(--divider);
+}
+
+.analytics-compare li:first-child {
+  border-top: 0;
+}
+
+.analytics-compare-label {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.analytics-compare strong {
+  font-family: var(--font-display);
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+
+.analytics-compare-delta {
+  color: var(--text-tertiary);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.analytics-compare-delta.up,
+.analytics-compare-delta.down {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
+/* Weekly loss as a share of body weight, against the sustainable band. */
+.pace-gauge {
+  position: relative;
+  height: 10px;
+  margin-top: var(--space-sm);
+  border-radius: 999px;
+  background: var(--paper-muted);
+}
+
+.pace-gauge-band {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: var(--sage-deep);
+  opacity: 0.35;
+}
+
+.pace-gauge-marker {
+  position: absolute;
+  top: -4px;
+  width: 6px;
+  height: 18px;
+  border: 2px solid var(--paper-bright);
+  border-radius: 999px;
+  background: var(--terracotta);
+  transform: translateX(-50%);
+}
+
+.pace-gauge-scale {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-sm);
+  margin: 8px 0 var(--space-sm);
+  color: var(--text-tertiary);
+  font-size: var(--text-2xs);
+}
+
 .analytics-select {
   display: flex;
   flex-direction: column;

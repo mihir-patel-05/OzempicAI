@@ -24,7 +24,9 @@ import {
   getAnalyticsDateRange,
   getWeekDateRange,
   isAnalyticsRange,
+  previousDateRange,
   resolveWeekStart,
+  weekStartKey,
 } from './range'
 import { WeekPicker } from './WeekPicker'
 import {
@@ -35,14 +37,24 @@ import {
   buildMealSplit,
   buildMealTiming,
   buildOverview,
+  buildPeriodComparison,
+  buildProteinSummary,
   buildStrengthSummary,
   buildWeeklyActivity,
   buildWeeklyStrengthVolume,
+  buildWeightProjection,
   buildWeightSummary,
   buildWellnessSummary,
   getExerciseOptions,
   LATE_EATING_MINUTE,
   MEAL_TYPES,
+  SAFE_LOSS_PERCENT,
+  shiftDay,
+} from './transform'
+import type {
+  ComparisonRow,
+  WeightPace,
+  WeightProjectionResult,
 } from './transform'
 import type {
   AnalyticsDailyRow,
@@ -80,6 +92,7 @@ export function AnalyticsScreen() {
     ? getWeekDateRange(weekStart, todayKey)
     : getAnalyticsDateRange(range)
   const analytics = useAnalyticsDashboard(dateRange)
+  const previous = useAnalyticsDashboard(previousDateRange(dateRange, isWeek))
   const profile = useUserProfile()
   const unitSystem = useUnitSystem()
   const rows = analytics.data?.daily ?? []
@@ -145,6 +158,46 @@ export function AnalyticsScreen() {
   const energyBalance = useMemo(() => buildEnergyBalance(rows), [rows])
   const hasData = rows.some(hasAnalyticsData)
   const activeDays = rows.filter((row) => row.workout_count > 0).length
+  const goalWeightKg = profile.data?.goal_weight_kg ?? null
+  const proteinGoal = profile.data?.daily_protein_goal_g ?? null
+  const previousRows = previous.data?.daily
+  // One week is too short to read a rate from, so Week view leans on the week before as well.
+  const pace = useMemo(
+    () =>
+      buildWeightProjection(
+        isWeek ? [...(previousRows ?? []), ...rows] : rows,
+        goalWeightKg,
+      ),
+    [goalWeightKg, isWeek, previousRows, rows],
+  )
+  const comparison = useMemo(
+    () =>
+      analytics.data && previous.data
+        ? buildPeriodComparison(analytics.data, previous.data)
+        : null,
+    [analytics.data, previous.data],
+  )
+  const protein = useMemo(
+    () =>
+      buildProteinSummary(
+        meals,
+        proteinGoal,
+        weights.latestKg ?? profile.data?.weight_kg ?? null,
+      ),
+    [meals, profile.data?.weight_kg, proteinGoal, weights.latestKg],
+  )
+  const previousLabel = isWeek
+    ? weekStart === weekStartKey(todayKey)
+      ? 'last week'
+      : 'the week before'
+    : `the previous ${dateRange.days} days`
+  const weightChart = buildWeightChart(
+    weights,
+    pace,
+    goalWeightKg,
+    dateRange.days,
+    unitSystem,
+  )
 
   return (
     <div className="screen-stack analytics-screen">
@@ -241,6 +294,29 @@ export function AnalyticsScreen() {
             </div>
           </section>
 
+          {comparison && comparison.some((row) => row.delta !== null) && (
+            <section aria-labelledby="comparison-heading">
+              <Card padding="lg">
+                <SectionHeading
+                  id="comparison-heading"
+                  title={`Compared with ${previousLabel}`}
+                  hint={
+                    isWeek && dateRange.days < 7
+                      ? 'This week is still in progress, so totals will keep climbing. Averages use logged days only.'
+                      : 'Averages use logged days only.'
+                  }
+                />
+                <ul className="analytics-compare">
+                  {comparison
+                    .filter((row) => row.current !== null || row.previous !== null)
+                    .map((row) => (
+                      <ComparisonLine key={row.key} row={row} unitSystem={unitSystem} />
+                    ))}
+                </ul>
+              </Card>
+            </section>
+          )}
+
           <section aria-labelledby="weight-trend-heading">
             <Card padding="lg">
               <SectionHeading
@@ -265,16 +341,23 @@ export function AnalyticsScreen() {
                     />
                   </div>
                   <AnalyticsLineChart
-                    data={weights.points.map((point) => ({
-                      day: point.day,
-                      weight: weightFromKg(point.weightKg, unitSystem),
-                      trend: weightFromKg(point.trendKg, unitSystem),
-                    }))}
+                    data={weightChart.data}
                     xKey="day"
                     series={[
                       { dataKey: 'weight', label: 'Logged weight', color: 'var(--terracotta)' },
                       { dataKey: 'trend', label: '7-day trend', color: 'var(--sage-deep)' },
+                      ...(weightChart.hasForecast
+                        ? [
+                            {
+                              dataKey: 'forecast',
+                              label: 'At this pace',
+                              color: 'var(--sage-deep)',
+                              dashed: true,
+                            },
+                          ]
+                        : []),
                     ]}
+                    referenceLine={weightChart.goalLine ?? undefined}
                     ariaLabel={`Weight history in ${weightUnit(unitSystem)}. Latest ${formatNullableWeight(weights.latestKg, unitSystem)}.`}
                     valueFormatter={(value) => `${roundForDisplay(value, 1)} ${weightUnit(unitSystem)}`}
                   />
@@ -287,6 +370,17 @@ export function AnalyticsScreen() {
                   action="Log weight"
                 />
               )}
+            </Card>
+          </section>
+
+          <section aria-labelledby="pace-heading">
+            <Card padding="lg">
+              <SectionHeading
+                id="pace-heading"
+                title="Pace and goal"
+                hint="The rate is a line fitted through every weigh-in, so one odd reading doesn't swing it."
+              />
+              <PaceCard pace={pace} unitSystem={unitSystem} usesPreviousWeek={isWeek} />
             </Card>
           </section>
 
@@ -418,6 +512,69 @@ export function AnalyticsScreen() {
                         </li>
                       ))}
                     </ul>
+                  </Card>
+
+                  <Card padding="lg">
+                    <SectionHeading
+                      title="Protein"
+                      hint="Counts days with protein on at least one entry. Around 1.2–2 g per kg of body weight is a common target when losing weight; your clinician can set yours."
+                    />
+                    {protein.loggedDays > 0 ? (
+                      <>
+                        <div className="analytics-inline-metrics">
+                          <InlineMetric
+                            label="Avg / day"
+                            value={`${Math.round(protein.averageGrams ?? 0)} g`}
+                          />
+                          <InlineMetric
+                            label={unitSystem === 'imperial' ? 'Per lb' : 'Per kg'}
+                            value={formatProteinPerWeight(protein.gramsPerKg, unitSystem)}
+                          />
+                          <InlineMetric
+                            label="Days on goal"
+                            value={
+                              proteinGoal === null
+                                ? '—'
+                                : `${protein.daysOnGoal}/${protein.loggedDays}`
+                            }
+                          />
+                        </div>
+                        <AnalyticsBarChart
+                          data={protein.points.map((point) => ({
+                            day: point.day,
+                            protein: point.protein,
+                          }))}
+                          xKey="day"
+                          series={[
+                            { dataKey: 'protein', label: 'Protein', color: 'var(--sage-deep)' },
+                          ]}
+                          referenceLine={
+                            proteinGoal === null
+                              ? undefined
+                              : { value: proteinGoal, label: `Goal ${proteinGoal} g` }
+                          }
+                          xTickFormatter={isWeek ? formatWeekdayTick : undefined}
+                          ariaLabel={`Protein on ${protein.loggedDays} days, averaging ${Math.round(protein.averageGrams ?? 0)} grams a day.`}
+                          valueFormatter={(value) => `${Math.round(value)} g`}
+                        />
+                        <p className="wellness-detail">
+                          {protein.percentOfCalories !== null &&
+                            `${Math.round(protein.percentOfCalories)}% of calories from protein. `}
+                          {protein.entriesWithProtein < protein.entriesOnLoggedDays &&
+                            `${protein.entriesWithProtein} of ${protein.entriesOnLoggedDays} entries on these days have protein, so totals may run low. `}
+                          {proteinGoal === null && (
+                            <Link to="/profile">Set a protein goal</Link>
+                          )}
+                        </p>
+                      </>
+                    ) : (
+                      <EmptyState
+                        title="No protein logged in this range"
+                        body="Add grams of protein when you log a meal to track it against your goal and body weight."
+                        to="/log/calories"
+                        action="Log a meal"
+                      />
+                    )}
                   </Card>
 
                   <Card padding="lg">
@@ -730,6 +887,231 @@ function MetricCard({
       <span className="metric-detail">{detail}</span>
     </Card>
   )
+}
+
+const COMPARISON_LABELS: Record<ComparisonRow['key'], string> = {
+  weight: 'Average weight',
+  calories: 'Calories / day',
+  protein: 'Protein / day',
+  workouts: 'Workouts',
+  water: 'Water / day',
+}
+
+function ComparisonLine({
+  row,
+  unitSystem,
+}: {
+  row: ComparisonRow
+  unitSystem: UnitSystem
+}) {
+  const format = (value: number, signed: boolean): string => {
+    const sign = signed && value > 0 ? '+' : ''
+    switch (row.key) {
+      case 'weight':
+        return `${sign}${roundForDisplay(weightFromKg(value, unitSystem), 1)} ${weightUnit(unitSystem)}`
+      case 'calories':
+        return `${sign}${Math.round(value).toLocaleString()} kcal`
+      case 'protein':
+        return `${sign}${Math.round(value)} g`
+      case 'workouts':
+        return `${sign}${Math.round(value)}`
+      case 'water':
+        return `${sign}${Math.round(value).toLocaleString()} ml`
+    }
+  }
+  const delta = row.delta
+  const direction =
+    delta === null || format(delta, false) === format(0, false)
+      ? 'same'
+      : delta > 0
+        ? 'up'
+        : 'down'
+
+  return (
+    <li>
+      <span className="analytics-compare-label">{COMPARISON_LABELS[row.key]}</span>
+      <strong>{row.current === null ? '—' : format(row.current, false)}</strong>
+      <span className={`analytics-compare-delta ${direction}`}>
+        {delta === null ? (
+          row.previous === null ? 'Nothing to compare' : `Was ${format(row.previous, false)}`
+        ) : direction === 'same' ? (
+          'No change'
+        ) : (
+          <>
+            <span aria-hidden="true">{direction === 'up' ? '▲' : '▼'}</span>{' '}
+            {format(delta, true)}
+          </>
+        )}
+      </span>
+    </li>
+  )
+}
+
+const PACE_COPY: Record<WeightPace, string> = {
+  gaining: 'Your trend is heading up.',
+  flat: 'Your weight is holding steady.',
+  slow: `Losing slowly: under ${SAFE_LOSS_PERCENT.min}% of body weight a week.`,
+  steady: `In the sustainable range of ${SAFE_LOSS_PERCENT.min}–${SAFE_LOSS_PERCENT.max}% of body weight a week.`,
+  fast: `Faster than ${SAFE_LOSS_PERCENT.max}% of body weight a week. Losing this quickly for long can cost muscle, so it is worth raising with your clinician.`,
+}
+
+/** The gauge runs from no loss to this weekly percentage; faster pins to the end. */
+const GAUGE_MAX_PERCENT = 1.5
+
+function PaceCard({
+  pace,
+  unitSystem,
+  usesPreviousWeek,
+}: {
+  pace: WeightProjectionResult
+  unitSystem: UnitSystem
+  usesPreviousWeek: boolean
+}) {
+  const projection = pace.projection
+  if (!projection) {
+    return (
+      <p className="analytics-muted">
+        {pace.insufficientReason}
+        {usesPreviousWeek && ' Week view counts the week before too.'}
+      </p>
+    )
+  }
+
+  const percent = projection.lossPercentPerWeek
+  const marker = (Math.min(Math.max(percent, 0), GAUGE_MAX_PERCENT) / GAUGE_MAX_PERCENT) * 100
+  const goalText =
+    projection.goalKg === null
+      ? null
+      : projection.goalReached
+        ? "You've reached your goal weight."
+        : projection.projectedDay
+          ? `At this pace you reach ${formatWeight(projection.goalKg, unitSystem, 1)} around ${formatLongDay(projection.projectedDay)}.`
+          : "At this pace the trend isn't heading towards your goal."
+
+  return (
+    <>
+      <div className="analytics-inline-metrics pairs">
+        <InlineMetric
+          label="Rate"
+          value={`${formatWeightChange(projection.ratePerWeekKg, unitSystem)}/wk`}
+        />
+        <InlineMetric
+          label="Of body weight"
+          value={`${percent < 0 ? '+' : percent > 0 ? '−' : ''}${roundForDisplay(Math.abs(percent), 2)}%/wk`}
+        />
+        <InlineMetric
+          label="To goal"
+          value={
+            projection.remainingKg === null
+              ? '—'
+              : projection.goalReached
+                ? 'Reached'
+                : formatWeight(Math.abs(projection.remainingKg), unitSystem, 1)
+          }
+        />
+        <InlineMetric
+          label="Goal date"
+          value={projection.projectedDay ? formatLongDay(projection.projectedDay) : '—'}
+        />
+      </div>
+      <div
+        className="pace-gauge"
+        role="img"
+        aria-label={`Losing ${roundForDisplay(Math.max(percent, 0), 2)}% of body weight a week. The sustainable range is ${SAFE_LOSS_PERCENT.min} to ${SAFE_LOSS_PERCENT.max}%.`}
+      >
+        <span
+          className="pace-gauge-band"
+          style={{
+            left: `${(SAFE_LOSS_PERCENT.min / GAUGE_MAX_PERCENT) * 100}%`,
+            right: `${100 - (SAFE_LOSS_PERCENT.max / GAUGE_MAX_PERCENT) * 100}%`,
+          }}
+        />
+        <span className="pace-gauge-marker" style={{ left: `${marker}%` }} />
+      </div>
+      <div className="pace-gauge-scale" aria-hidden="true">
+        <span>0%</span>
+        <span>Sustainable {SAFE_LOSS_PERCENT.min}–{SAFE_LOSS_PERCENT.max}% / wk</span>
+        <span>{GAUGE_MAX_PERCENT}%+</span>
+      </div>
+      <p className="wellness-detail">
+        {PACE_COPY[projection.pace]} {goalText}{' '}
+        {projection.goalKg === null && <Link to="/profile">Set a goal weight</Link>}
+      </p>
+      <p className="analytics-muted">
+        {`Based on ${projection.entries} weigh-ins over ${projection.spanDays} days`}
+        {usesPreviousWeek ? ', including the week before.' : '.'}
+      </p>
+    </>
+  )
+}
+
+/** Weight points for the chart, plus a dashed forecast and the goal line when they fit. */
+function buildWeightChart(
+  weights: ReturnType<typeof buildWeightSummary>,
+  pace: WeightProjectionResult,
+  goalKg: number | null,
+  rangeDays: number,
+  unitSystem: UnitSystem,
+) {
+  const data: Record<string, string | number | null>[] = weights.points.map((point) => ({
+    day: point.day,
+    weight: weightFromKg(point.weightKg, unitSystem),
+    trend: weightFromKg(point.trendKg, unitSystem),
+    forecast: null,
+  }))
+  const last = weights.points.at(-1)
+  const projection = pace.projection
+  let hasForecast = false
+
+  if (last && projection && projection.pace !== 'flat' && !projection.goalReached) {
+    const horizon = Math.min(
+      Math.max(7, Math.min(60, Math.round(rangeDays / 3))),
+      projection.daysToGoal ?? Infinity,
+    )
+    data[data.length - 1].forecast = weightFromKg(last.trendKg, unitSystem)
+    data.push({
+      day: shiftDay(last.day, horizon),
+      weight: null,
+      trend: null,
+      forecast: weightFromKg(
+        last.trendKg + (projection.ratePerWeekKg / 7) * horizon,
+        unitSystem,
+      ),
+    })
+    hasForecast = true
+  }
+
+  // A goal far below the chart would flatten every line, so only draw it when it is close.
+  let goalLine: { value: number; label: string } | null = null
+  if (goalKg !== null && weights.minimumKg !== null && weights.maximumKg !== null) {
+    const reach = Math.max((weights.maximumKg - weights.minimumKg) * 1.5, 2)
+    if (goalKg >= weights.minimumKg - reach && goalKg <= weights.maximumKg + reach) {
+      goalLine = {
+        value: weightFromKg(goalKg, unitSystem),
+        label: `Goal ${formatWeight(goalKg, unitSystem, 1)}`,
+      }
+    }
+  }
+
+  return { data, hasForecast, goalLine }
+}
+
+function formatLongDay(day: string): string {
+  return new Date(`${day}T00:00:00`).toLocaleDateString([], {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
+function formatProteinPerWeight(
+  gramsPerKg: number | null,
+  unitSystem: UnitSystem,
+): string {
+  if (gramsPerKg === null) return '—'
+  return unitSystem === 'imperial'
+    ? `${roundForDisplay(gramsPerKg / 2.2046226218, 2)} g/lb`
+    : `${roundForDisplay(gramsPerKg, 1)} g/kg`
 }
 
 function InlineMetric({ label, value }: { label: string; value: string }) {

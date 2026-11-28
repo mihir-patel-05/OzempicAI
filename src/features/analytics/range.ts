@@ -89,3 +89,19 @@ export function weekLabel(weekStart: string, todayKey: string): string {
     })
   return `${format(weekStart)} – ${format(sunday)}`
 }
+
+/**
+ * The period just before a range, to compare against: the full week before
+ * a week, or the same number of days before a rolling range.
+ */
+export function previousDateRange(
+  range: AnalyticsDateRange,
+  isWeek: boolean,
+): AnalyticsDateRange {
+  const days = isWeek ? 7 : range.days
+  return {
+    start: shiftDateKey(range.start, -days),
+    end: shiftDateKey(range.start, -1),
+    days,
+  }
+}

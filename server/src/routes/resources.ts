@@ -45,8 +45,14 @@ const when = { kind: 'timestamp' } as const
 const RESOURCES: Record<string, ResourceConfig> = {
   'calorie-logs': {
     table: 'calorie_logs',
-    insertable: { food_name: name, calories: int(1, 100_000), meal_type: oneOf(MEAL_TYPES), logged_at: when },
-    updatable: { calories: int(1, 100_000) },
+    insertable: {
+      food_name: name,
+      calories: int(1, 100_000),
+      protein_g: num(0, 1000, true),
+      meal_type: oneOf(MEAL_TYPES),
+      logged_at: when,
+    },
+    updatable: { calories: int(1, 100_000), protein_g: num(0, 1000, true) },
     timeColumn: 'logged_at',
     orderBy: 'logged_at desc',
     defaultLimit: 500,

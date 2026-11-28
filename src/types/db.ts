@@ -40,9 +40,12 @@ export interface UserProfile {
   name: string
   height_cm: number | null
   weight_kg: number | null
+  /** The weight the user is working towards; drives the Analytics projection. */
+  goal_weight_kg: number | null
   age: number | null
   daily_calorie_goal: number
   daily_water_goal_ml: number
+  daily_protein_goal_g: number | null
   unit_system: UnitSystem
   /** IANA timezone, kept in sync by the app; read by MCP tools. */
   timezone: string | null
@@ -54,6 +57,8 @@ export interface CalorieLog {
   user_id: string
   food_name: string
   calories: number
+  /** Grams of protein, when the user entered it. */
+  protein_g: number | null
   meal_type: MealType
   logged_at: string
 }
