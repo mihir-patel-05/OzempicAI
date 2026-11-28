@@ -18,7 +18,15 @@ import {
 import { workoutTypeLabel } from '../workouts/constants'
 import type { MealType, UnitSystem } from '../../types/db'
 import { AnalyticsBarChart, AnalyticsLineChart } from './AnalyticsCharts'
-import { ANALYTICS_RANGE_OPTIONS, getAnalyticsDateRange } from './range'
+import { toLocalDateKey } from '../../lib/date'
+import {
+  ANALYTICS_RANGE_OPTIONS,
+  getAnalyticsDateRange,
+  getWeekDateRange,
+  isAnalyticsRange,
+  resolveWeekStart,
+} from './range'
+import { WeekPicker } from './WeekPicker'
 import {
   buildCalorieSummary,
   buildCardioSummary,
@@ -43,6 +51,7 @@ import type {
 } from './types'
 
 const RANGE_STORAGE_KEY = 'ozempicai.analytics.range'
+const WEEK_STORAGE_KEY = 'ozempicai.analytics.week'
 
 const MEAL_LABELS: Record<MealType, string> = {
   breakfast: 'Breakfast',
@@ -62,14 +71,21 @@ export function AnalyticsScreen() {
   const [range, setRange] = useState<AnalyticsRange>(readStoredRange)
   const [strengthKey, setStrengthKey] = useState<string | null>(null)
   const [cardioKey, setCardioKey] = useState<string | null>(null)
-  const analytics = useAnalyticsDashboard(range)
+  const todayKey = toLocalDateKey()
+  const [weekStart, setWeekStart] = useState(() =>
+    resolveWeekStart(sessionStorage.getItem(WEEK_STORAGE_KEY), todayKey),
+  )
+  const isWeek = range === 'week'
+  const dateRange = isWeek
+    ? getWeekDateRange(weekStart, todayKey)
+    : getAnalyticsDateRange(range)
+  const analytics = useAnalyticsDashboard(dateRange)
   const profile = useUserProfile()
   const unitSystem = useUnitSystem()
   const rows = analytics.data?.daily ?? []
   const exercises = analytics.data?.exercises ?? []
   const meals = analytics.data?.meals ?? []
   const calorieGoal = profile.data?.daily_calorie_goal ?? 2000
-  const dateRange = getAnalyticsDateRange(range)
 
   const overview = useMemo(() => buildOverview(rows), [rows])
   const weights = useMemo(() => buildWeightSummary(rows), [rows])
@@ -86,6 +102,10 @@ export function AnalyticsScreen() {
   useEffect(() => {
     sessionStorage.setItem(RANGE_STORAGE_KEY, range)
   }, [range])
+
+  useEffect(() => {
+    sessionStorage.setItem(WEEK_STORAGE_KEY, weekStart)
+  }, [weekStart])
 
   useEffect(() => {
     if (!strengthOptions.some((option) => option.key === strengthKey)) {
@@ -124,6 +144,7 @@ export function AnalyticsScreen() {
   const mealSplit = useMemo(() => buildMealSplit(meals), [meals])
   const energyBalance = useMemo(() => buildEnergyBalance(rows), [rows])
   const hasData = rows.some(hasAnalyticsData)
+  const activeDays = rows.filter((row) => row.workout_count > 0).length
 
   return (
     <div className="screen-stack analytics-screen">
@@ -132,13 +153,22 @@ export function AnalyticsScreen() {
         subtitle={`${formatRange(dateRange.start, dateRange.end)} · Times use your device timezone`}
       />
 
-      <div style={{ maxWidth: 480 }}>
+      <div className="analytics-range-controls">
         <SegmentedPicker
           options={ANALYTICS_RANGE_OPTIONS}
           value={range}
           onChange={setRange}
           ariaLabel="Analytics date range"
         />
+        {isWeek && (
+          <Card padding="md">
+            <WeekPicker
+              value={weekStart}
+              todayKey={todayKey}
+              onChange={setWeekStart}
+            />
+          </Card>
+        )}
       </div>
 
       {analytics.isLoading && <AnalyticsLoading />}
@@ -151,10 +181,14 @@ export function AnalyticsScreen() {
       {!analytics.isLoading && !analytics.isError && !hasData && (
         <Card padding="lg">
           <EmptyState
-            title="Your trends will build here"
-            body="Log weight, meals, hydration, heart rate, or a workout to start seeing progress over time."
+            title={isWeek ? 'Nothing logged this week' : 'Your trends will build here'}
+            body={
+              isWeek
+                ? 'Pick another week above, or log weight, meals, hydration, heart rate, or a workout.'
+                : 'Log weight, meals, hydration, heart rate, or a workout to start seeing progress over time.'
+            }
             to="/log"
-            action="Log your first entry"
+            action={isWeek ? 'Log an entry' : 'Log your first entry'}
           />
         </Card>
       )}
@@ -176,13 +210,25 @@ export function AnalyticsScreen() {
               <MetricCard
                 label="Workouts"
                 value={overview.totalWorkouts.toLocaleString()}
-                detail={`${roundForDisplay(overview.averageWorkoutsPerWeek, 1)} per week`}
+                detail={
+                  isWeek
+                    ? `${overview.totalWorkoutMinutes.toLocaleString()} min`
+                    : `${roundForDisplay(overview.averageWorkoutsPerWeek, 1)} per week`
+                }
               />
-              <MetricCard
-                label="Active weeks"
-                value={`${overview.activeWeeks}/${overview.totalWeeks}`}
-                detail={`${Math.round(overview.activeWeekPercent)}% consistency`}
-              />
+              {isWeek ? (
+                <MetricCard
+                  label="Active days"
+                  value={`${activeDays}/${rows.length}`}
+                  detail="Days with a structured workout"
+                />
+              ) : (
+                <MetricCard
+                  label="Active weeks"
+                  value={`${overview.activeWeeks}/${overview.totalWeeks}`}
+                  detail={`${Math.round(overview.activeWeekPercent)}% consistency`}
+                />
+              )}
               <MetricCard
                 label="Top workout"
                 value={
@@ -471,16 +517,25 @@ export function AnalyticsScreen() {
                   hint={`${overview.totalWorkoutMinutes.toLocaleString()} structured minutes total`}
                 />
                 <AnalyticsBarChart
-                  data={weeklyActivity.map((point) => ({
-                    day: point.week,
-                    workouts: point.workouts,
-                  }))}
+                  data={
+                    isWeek
+                      ? rows.map((row) => ({ day: row.day, workouts: row.workout_count }))
+                      : weeklyActivity.map((point) => ({
+                          day: point.week,
+                          workouts: point.workouts,
+                        }))
+                  }
                   xKey="day"
+                  xTickFormatter={isWeek ? formatWeekdayTick : undefined}
                   series={[
                     { dataKey: 'workouts', label: 'Workouts', color: 'var(--terracotta)' },
                   ]}
                   integerTicks
-                  ariaLabel={`${overview.totalWorkouts} structured workouts across ${overview.activeWeeks} active weeks.`}
+                  ariaLabel={
+                    isWeek
+                      ? `${overview.totalWorkouts} structured workouts on ${activeDays} days this week.`
+                      : `${overview.totalWorkouts} structured workouts across ${overview.activeWeeks} active weeks.`
+                  }
                 />
                 <PlanAndActivity rows={rows} />
               </Card>
@@ -516,15 +571,26 @@ export function AnalyticsScreen() {
                       />
                     </div>
                     <AnalyticsBarChart
-                      data={buildWeeklyStrengthVolume(strength.points).map((point) => ({
-                        day: point.week,
-                        volume: weightFromKg(point.volumeKg, unitSystem),
-                      }))}
+                      data={
+                        isWeek
+                          ? strength.points.map((point) => ({
+                              day: point.day,
+                              volume: weightFromKg(point.volumeKg, unitSystem),
+                            }))
+                          : buildWeeklyStrengthVolume(strength.points).map((point) => ({
+                              day: point.week,
+                              volume: weightFromKg(point.volumeKg, unitSystem),
+                            }))
+                      }
                       xKey="day"
                       series={[
-                        { dataKey: 'volume', label: 'Weekly volume', color: 'var(--plum)' },
+                        {
+                          dataKey: 'volume',
+                          label: isWeek ? 'Session volume' : 'Weekly volume',
+                          color: 'var(--plum)',
+                        },
                       ]}
-                      ariaLabel={`Weekly strength volume for ${selectedLabel(strengthOptions, strengthKey)}.`}
+                      ariaLabel={`${isWeek ? 'Session' : 'Weekly'} strength volume for ${selectedLabel(strengthOptions, strengthKey)}.`}
                       valueFormatter={(value) => `${Math.round(value).toLocaleString()} ${weightUnit(unitSystem)}`}
                     />
                   </>
@@ -869,6 +935,10 @@ function formatNullableMinute(minute: number | null): string {
   return minute === null ? '—' : formatMinuteOfDay(minute)
 }
 
+function formatWeekdayTick(day: string): string {
+  return new Date(`${day}T00:00:00`).toLocaleDateString([], { weekday: 'short' })
+}
+
 function formatHourTick(hour: number): string {
   return `${hour % 12 || 12}${hour < 12 ? 'a' : 'p'}`
 }
@@ -901,7 +971,5 @@ function formatRange(start: string, end: string): string {
 
 function readStoredRange(): AnalyticsRange {
   const stored = sessionStorage.getItem(RANGE_STORAGE_KEY)
-  return stored === '30d' || stored === '90d' || stored === '6m' || stored === '1y'
-    ? stored
-    : '30d'
+  return isAnalyticsRange(stored) ? stored : '30d'
 }

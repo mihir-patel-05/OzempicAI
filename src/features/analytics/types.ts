@@ -1,6 +1,6 @@
 import type { MealType, WorkoutType } from '../../types/db'
 
-export type AnalyticsRange = '30d' | '90d' | '6m' | '1y'
+export type AnalyticsRange = 'week' | '30d' | '90d' | '6m' | '1y'
 
 export interface AnalyticsDateRange {
   start: string

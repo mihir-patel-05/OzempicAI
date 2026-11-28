@@ -695,6 +695,14 @@ h3 {
   margin: var(--space-sm) auto 0;
 }
 
+/* Analytics: the range tabs, with the week stepper under them when "Week" is picked. */
+.analytics-range-controls {
+  display: flex;
+  max-width: 560px;
+  flex-direction: column;
+  gap: var(--space-sm);
+}
+
 .today-columns {
   display: flex;
   flex-direction: column;
