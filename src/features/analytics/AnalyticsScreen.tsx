@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Banner } from '../../components/Banner'
 import { Card } from '../../components/Card'
-import { PageHeader, SectionHeader } from '../../components/PageHeader'
+import { PageHeader } from '../../components/PageHeader'
 import { SegmentedPicker } from '../../components/SegmentedPicker'
 import { useAnalyticsDashboard } from '../../hooks/useAnalyticsDashboard'
 import { useUnitSystem, useUserProfile } from '../../hooks/useUserProfile'
@@ -29,6 +29,32 @@ import {
   weekStartKey,
 } from './range'
 import { WeekPicker } from './WeekPicker'
+import { EmptyState, InlineMetric, SectionHeading } from './ui'
+import {
+  ConsistencyCard,
+  ExpectedLossBlock,
+  FastingCard,
+  MeasurementsCard,
+  MedicationCard,
+  PhotosCard,
+  PlateauNote,
+  ReportCardView,
+  SleepCard,
+  StepsCard,
+  WeekdayCard,
+} from './InsightCards'
+import {
+  buildActivitySleep,
+  buildConsistency,
+  buildExpectedLoss,
+  buildFastingInsights,
+  buildMeasurementSummary,
+  buildMedicationInsights,
+  buildPlateau,
+  buildReportCard,
+  buildWeekdayPattern,
+} from './insights'
+import type { DoseMarker } from './insights'
 import {
   buildCalorieSummary,
   buildCardioSummary,
@@ -156,7 +182,12 @@ export function AnalyticsScreen() {
   const eatingWindow = useMemo(() => buildEatingWindow(meals), [meals])
   const mealSplit = useMemo(() => buildMealSplit(meals), [meals])
   const energyBalance = useMemo(() => buildEnergyBalance(rows), [rows])
-  const hasData = rows.some(hasAnalyticsData)
+  const hasData =
+    rows.some(hasAnalyticsData) ||
+    [analytics.data?.fasts, analytics.data?.measurements, analytics.data?.checkins].some(
+      (list) => (list?.length ?? 0) > 0,
+    ) ||
+    (analytics.data?.doses ?? []).some((dose) => dose.day >= dateRange.start)
   const activeDays = rows.filter((row) => row.workout_count > 0).length
   const goalWeightKg = profile.data?.goal_weight_kg ?? null
   const proteinGoal = profile.data?.daily_protein_goal_g ?? null
@@ -186,6 +217,48 @@ export function AnalyticsScreen() {
       ),
     [meals, profile.data?.weight_kg, proteinGoal, weights.latestKg],
   )
+  const waterGoal = profile.data?.daily_water_goal_ml ?? 2500
+  const data = analytics.data
+  // The plateau check looks back six weeks, so it borrows the period before.
+  const plateau = useMemo(
+    () => buildPlateau([...(previousRows ?? []), ...rows], dateRange.end, calorieGoal),
+    [calorieGoal, dateRange.end, previousRows, rows],
+  )
+  const expectedLoss = useMemo(
+    () =>
+      buildExpectedLoss(rows, {
+        weightKg: profile.data?.weight_kg ?? null,
+        heightCm: profile.data?.height_cm ?? null,
+        age: profile.data?.age ?? null,
+        sex: profile.data?.sex ?? null,
+      }),
+    [profile.data?.age, profile.data?.height_cm, profile.data?.sex, profile.data?.weight_kg, rows],
+  )
+  const consistency = useMemo(() => buildConsistency(rows, calorieGoal), [calorieGoal, rows])
+  const weekdayPattern = useMemo(() => buildWeekdayPattern(rows, calorieGoal), [calorieGoal, rows])
+  const fasting = useMemo(() => buildFastingInsights(data?.fasts ?? [], rows), [data?.fasts, rows])
+  const reportCard = useMemo(
+    () =>
+      buildReportCard(
+        rows,
+        meals,
+        { calories: calorieGoal, proteinG: proteinGoal, waterMl: waterGoal },
+        pace.projection?.pace ?? null,
+      ),
+    [calorieGoal, meals, pace.projection?.pace, proteinGoal, rows, waterGoal],
+  )
+  const measurementSummary = useMemo(
+    () => buildMeasurementSummary(data?.measurements ?? [], profile.data?.height_cm ?? null),
+    [data?.measurements, profile.data?.height_cm],
+  )
+  const medication = useMemo(
+    () => buildMedicationInsights(data?.doses ?? [], data?.checkins ?? [], dateRange.start),
+    [data?.checkins, data?.doses, dateRange.start],
+  )
+  const activitySleep = useMemo(
+    () => buildActivitySleep(data?.checkins ?? [], rows),
+    [data?.checkins, rows],
+  )
   const previousLabel = isWeek
     ? weekStart === weekStartKey(todayKey)
       ? 'last week'
@@ -197,6 +270,10 @@ export function AnalyticsScreen() {
     goalWeightKg,
     dateRange.days,
     unitSystem,
+  )
+  const doseMarkers = snapDoseMarkers(
+    medication.markers,
+    weights.points.map((point) => point.day),
   )
 
   return (
@@ -248,6 +325,15 @@ export function AnalyticsScreen() {
 
       {!analytics.isLoading && !analytics.isError && hasData && (
         <>
+          {isWeek && (
+            <section aria-labelledby="report-heading">
+              <ReportCardView
+                card={reportCard}
+                paceText={pace.projection ? PACE_SHORT[pace.projection.pace] : null}
+              />
+            </section>
+          )}
+
           <section aria-labelledby="analytics-overview-heading">
             <SectionHeading
               id="analytics-overview-heading"
@@ -358,6 +444,8 @@ export function AnalyticsScreen() {
                         : []),
                     ]}
                     referenceLine={weightChart.goalLine ?? undefined}
+                    markers={doseMarkers}
+                    markerLabel="Dose taken"
                     ariaLabel={`Weight history in ${weightUnit(unitSystem)}. Latest ${formatNullableWeight(weights.latestKg, unitSystem)}.`}
                     valueFormatter={(value) => `${roundForDisplay(value, 1)} ${weightUnit(unitSystem)}`}
                   />
@@ -381,7 +469,12 @@ export function AnalyticsScreen() {
                 hint="The rate is a line fitted through every weigh-in, so one odd reading doesn't swing it."
               />
               <PaceCard pace={pace} unitSystem={unitSystem} usesPreviousWeek={isWeek} />
+              <PlateauNote plateau={plateau} />
             </Card>
+          </section>
+
+          <section aria-labelledby="consistency-heading">
+            <ConsistencyCard summary={consistency} />
           </section>
 
           <section aria-labelledby="nutrition-heading">
@@ -577,6 +670,14 @@ export function AnalyticsScreen() {
                     )}
                   </Card>
 
+                  {!isWeek && (
+                    <WeekdayCard
+                      points={weekdayPattern.points}
+                      highest={weekdayPattern.highest}
+                      calorieGoal={calorieGoal}
+                    />
+                  )}
+
                   <Card padding="lg">
                     <SectionHeading
                       title="Energy balance"
@@ -613,6 +714,10 @@ export function AnalyticsScreen() {
                         value={formatNullableCalories(energyBalance.averageNetCalories)}
                       />
                     </div>
+                    <span className="metric-label" style={{ margin: 'var(--space-sm) 0 8px' }}>
+                      Expected vs actual change
+                    </span>
+                    <ExpectedLossBlock expected={expectedLoss} unitSystem={unitSystem} />
                   </Card>
 
                   <Card padding="lg">
@@ -659,6 +764,10 @@ export function AnalyticsScreen() {
                 />
               </Card>
             )}
+          </section>
+
+          <section aria-labelledby="fasting-heading">
+            <FastingCard fasting={fasting} />
           </section>
 
           <section aria-labelledby="training-heading">
@@ -813,6 +922,19 @@ export function AnalyticsScreen() {
             </div>
           </section>
 
+          <section aria-labelledby="body-heading">
+            <SectionHeading
+              id="body-heading"
+              title="Body and medication"
+              hint="Measurements, photos and doses, alongside the scale."
+            />
+            <div className="analytics-two-column">
+              <MeasurementsCard summary={measurementSummary} unitSystem={unitSystem} />
+              <PhotosCard range={dateRange} rows={rows} unitSystem={unitSystem} />
+              <MedicationCard medication={medication} />
+            </div>
+          </section>
+
           <section aria-labelledby="wellness-heading">
             <SectionHeading
               id="wellness-heading"
@@ -850,6 +972,8 @@ export function AnalyticsScreen() {
                 ariaLabel="Heart-rate readings by day"
                 to="/log/heart-rate"
               />
+              <StepsCard activity={activitySleep} />
+              <SleepCard activity={activitySleep} />
             </div>
           </section>
         </>
@@ -945,6 +1069,33 @@ function ComparisonLine({
       </span>
     </li>
   )
+}
+
+const PACE_SHORT: Record<WeightPace, string> = {
+  gaining: 'Trend heading up',
+  flat: 'Holding steady',
+  slow: 'Losing slowly',
+  steady: 'Losing at a sustainable pace',
+  fast: 'Losing faster than 1% a week',
+}
+
+/**
+ * Doses as chart markers. The weight chart only has the days you weighed in,
+ * so each dose sits on the next weigh-in (or the last one). Only a changed
+ * dose is labelled, to keep weekly repeats from crowding the chart.
+ */
+function snapDoseMarkers(
+  markers: DoseMarker[],
+  weighDays: string[],
+): { x: string; label?: string }[] {
+  const byDay = new Map<string, string | undefined>()
+  for (const marker of markers) {
+    const x = weighDays.find((day) => day >= marker.day) ?? weighDays.at(-1)
+    if (!x) continue
+    const label = marker.changed ? `${marker.doseMg} mg` : undefined
+    byDay.set(x, label ?? byDay.get(x))
+  }
+  return [...byDay.entries()].map(([x, label]) => ({ x, label }))
 }
 
 const PACE_COPY: Record<WeightPace, string> = {
@@ -1114,43 +1265,6 @@ function formatProteinPerWeight(
     : `${roundForDisplay(gramsPerKg, 1)} g/kg`
 }
 
-function InlineMetric({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <span className="metric-label">{label}</span>
-      <strong>{value}</strong>
-    </div>
-  )
-}
-
-function SectionHeading({
-  id,
-  title,
-  hint,
-}: {
-  id?: string
-  title: string
-  hint?: string
-}) {
-  return (
-    <div style={hint ? { marginBottom: 'var(--space-ms)' } : undefined}>
-      <SectionHeader id={id} title={title} />
-      {hint && (
-        <p
-          style={{
-            margin: 'calc(-1 * var(--space-sm)) 0 0',
-            color: 'var(--text-tertiary)',
-            fontSize: 'var(--text-xs)',
-            lineHeight: 1.5,
-          }}
-        >
-          {hint}
-        </p>
-      )}
-    </div>
-  )
-}
-
 function ExerciseSelect({
   label,
   options,
@@ -1233,26 +1347,6 @@ function PlanAndActivity({ rows }: { rows: AnalyticsDailyRow[] }) {
         <strong>{planned > 0 ? `${completed}/${planned}` : '—'}</strong>
         Planned workouts completed
       </span>
-    </div>
-  )
-}
-
-function EmptyState({
-  title,
-  body,
-  to,
-  action,
-}: {
-  title: string
-  body: string
-  to: string
-  action: string
-}) {
-  return (
-    <div className="analytics-empty">
-      <strong>{title}</strong>
-      <p>{body}</p>
-      <Link to={to}>{action} →</Link>
     </div>
   )
 }

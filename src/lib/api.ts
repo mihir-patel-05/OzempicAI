@@ -174,6 +174,15 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
   return data
 }
 
+/** GET a binary resource (a progress photo) with the same session handling as api(). */
+export async function apiBlob(path: string): Promise<Blob> {
+  const token = loadSession()?.access_token
+  const response = await send(buildUrl(path), { method: 'GET' })
+  const blob = await response.blob()
+  if (token !== loadSession()?.access_token) throw new ApiError('Your account changed. Please try again.', 409)
+  return blob
+}
+
 /**
  * POST `body` and read the reply as server-sent events, calling `onEvent`
  * with each event name and its parsed JSON data as it arrives. Resolves when

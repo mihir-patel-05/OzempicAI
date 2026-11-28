@@ -24,6 +24,10 @@ export function useAnalyticsDashboard(dates: AnalyticsDateRange) {
         daily: data.daily ?? [],
         exercises: data.exercises ?? [],
         meals: data.meals ?? [],
+        fasts: data.fasts ?? [],
+        measurements: data.measurements ?? [],
+        doses: data.doses ?? [],
+        checkins: data.checkins ?? [],
       }
     },
   })

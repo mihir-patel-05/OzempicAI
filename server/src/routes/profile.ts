@@ -15,6 +15,7 @@ const UPDATABLE: FieldRules = {
   daily_water_goal_ml: int(1, 100_000),
   daily_protein_goal_g: int(1, 1000, true),
   unit_system: oneOf(['metric', 'imperial']),
+  sex: oneOf(['female', 'male'], true),
   timezone: text(64),
 }
 

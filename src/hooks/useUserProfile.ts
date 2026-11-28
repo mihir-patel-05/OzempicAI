@@ -27,6 +27,7 @@ export type UpdateProfileInput = Pick<
   | 'daily_water_goal_ml'
   | 'daily_protein_goal_g'
   | 'unit_system'
+  | 'sex'
 >
 
 export function useUpdateUserProfile() {
