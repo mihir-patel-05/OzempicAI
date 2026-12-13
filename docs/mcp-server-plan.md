@@ -187,6 +187,7 @@ sign in.
 | Groceries | `get_grocery_list`, `add_grocery_items` | `update_grocery_items` (rename, recategorize, mark purchased or not), `remove_grocery_items`, `clear_purchased_groceries` |
 | Meal plans | `get_meal_plans`, `create_meal_plan` | `update_planned_meal`, `delete_planned_meals` (by id) |
 | Workouts | `get_workout_plans`, `create_workout_plans`, `update_workout_plan` | `delete_workout_plans`, `complete_workout_plan` |
+| Goals | `get_profile` | `update_calorie_goal` (800–10,000 kcal; logged as resource `user-profile`, whose snapshot holds only the goal column, and undone only while the goal is unchanged since) |
 
 Every delete gets `destructiveHint: true`, so Claude asks before running it. Each new tool gets unit
 tests in `tools.test.ts`. Tools can opt out of the coach (`surfaces: { coach: false }`) so the

@@ -73,7 +73,8 @@ the API: discovery at `/.well-known/oauth-protected-resource/api/mcp` and
 `/api/oauth/token` and `/api/oauth/revoke`. Access tokens last an hour; refresh tokens last
 60 days and rotate. Users choose read-only or read-and-edit, and every call runs through
 `withUser()` like the coach. Besides the coach's tools, AI apps get edit and delete tools
-for groceries, planned meals and workouts (kept out of the coach's prompt). Every write is
+for groceries, planned meals and workouts, and `update_calorie_goal` to change the daily
+calorie goal (all kept out of the coach's prompt). Every write is
 logged to `agent_activity` with before/after row snapshots (migrations `00015`, `00019`), and
 Plans → AI activity lists them with Undo (`GET /api/agent-activity`,
 `POST /api/agent-activity/:id/undo`), which refuses if the rows changed since.
