@@ -1,6 +1,6 @@
 import type { Db } from '../db.js'
 import { HttpError } from '../http.js'
-import { RESOURCE_TABLES, requireUnlinkedPlans, sameJson, snapshotRows } from '../ai/tools/snapshots.js'
+import { RESOURCE_TABLES, lockProfile, requireUnlinkedPlans, restoreProfile, sameJson, snapshotRows } from '../ai/tools/snapshots.js'
 import type { RowSnapshot } from '../ai/tools/snapshots.js'
 import type { RowResource, ToolResource } from '../ai/tools/types.js'
 
@@ -35,7 +35,23 @@ export async function listActivity(db: Db, userId: string, limit: number): Promi
 }
 
 function isResource(value: unknown): value is ToolResource {
-  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(RESOURCE_TABLES, value)
+  return (
+    value === 'user-profile' ||
+    (typeof value === 'string' && Object.prototype.hasOwnProperty.call(RESOURCE_TABLES, value))
+  )
+}
+
+/** Undo a profile edit: one row before and after, restored only if it still matches `after`. */
+async function undoProfileEdit(db: Db, userId: string, before: RowSnapshot[], after: RowSnapshot[]) {
+  const [was, left] = [before[0], after[0]]
+  if (before.length !== 1 || after.length !== 1 || !was || !left || was.id !== userId || left.id !== userId) {
+    throw new HttpError(409, 'This change can’t be undone.')
+  }
+  const current = await lockProfile(db, userId)
+  if (!sameJson(current, left)) {
+    throw new HttpError(409, 'This was changed again since, so Undo would overwrite newer edits. Nothing was undone.')
+  }
+  await restoreProfile(db, userId, was)
 }
 
 /**
@@ -66,6 +82,11 @@ export async function undoActivity(db: Db, userId: string, id: string): Promise<
   const { resource, before, after } = entry
   if (!isResource(resource) || !Array.isArray(before) || !Array.isArray(after)) {
     throw new HttpError(409, 'This change can’t be undone.')
+  }
+  if (resource === 'user-profile') {
+    await undoProfileEdit(db, userId, before, after)
+    await markUndone(db, userId, id)
+    return { resource, summary: entry.summary }
   }
 
   const beforeIds = new Set(before.map((row) => row.id))
@@ -99,8 +120,12 @@ export async function undoActivity(db: Db, userId: string, id: string): Promise<
   if (edited.length > 0) await RESTORE[resource].update(db, userId, edited)
   if (removed.length > 0) await RESTORE[resource].insert(db, userId, removed)
 
-  await db.query('update public.agent_activity set undone_at = now() where id = $1 and user_id = $2', [id, userId])
+  await markUndone(db, userId, id)
   return { resource, summary: entry.summary }
+}
+
+async function markUndone(db: Db, userId: string, id: string) {
+  await db.query('update public.agent_activity set undone_at = now() where id = $1 and user_id = $2', [id, userId])
 }
 
 // ─── Restoring rows from snapshots ──────────────────────────────────────────

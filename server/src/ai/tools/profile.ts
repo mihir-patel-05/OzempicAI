@@ -1,5 +1,6 @@
 import { z } from 'zod'
-import { defineTool } from './types.js'
+import { lockProfile } from './snapshots.js'
+import { ToolInputError, defineTool } from './types.js'
 
 const KG_PER_LB = 0.45359237
 const CM_PER_IN = 2.54
@@ -48,6 +49,71 @@ export const getProfile = defineTool({
     }
   },
 })
+
+/** Bounds for a calorie goal set by an AI app; the app's own Profile screen allows any positive value. */
+export const MIN_CALORIE_GOAL = 800
+export const MAX_CALORIE_GOAL = 10_000
+/** Below this, suggest the user check the target with their clinician. */
+const LOW_CALORIE_GOAL = 1200
+
+export const updateCalorieGoal = defineTool({
+  title: 'Update daily calorie goal',
+  scope: 'write',
+  destructive: true,
+  idempotent: true,
+  // AI apps only: the coach re-sends every tool on each request.
+  surfaces: { coach: false },
+  definition: {
+    name: 'update_calorie_goal',
+    description: `Set the user's daily calorie goal in kcal: a whole number from ${MIN_CALORIE_GOAL} to ${MAX_CALORIE_GOAL.toLocaleString('en-US')}. Call get_profile first to see the current goal, and only change it when the user asks for a specific new goal or agrees to one you proposed. Returns the previous and the new goal. If the goal is below ${LOW_CALORIE_GOAL}, suggest the user confirm it with their clinician.`,
+    strict: true,
+    input_schema: {
+      type: 'object',
+      properties: { daily_calorie_goal: { type: 'integer', description: 'The new daily calorie goal, in kcal.' } },
+      required: ['daily_calorie_goal'],
+      additionalProperties: false,
+    },
+  },
+  schema: z.object({
+    daily_calorie_goal: z
+      .number()
+      .int('must be a whole number of kcal')
+      .min(MIN_CALORIE_GOAL)
+      .max(MAX_CALORIE_GOAL),
+  }),
+  async run({ daily_calorie_goal: goal }, { db, userId }) {
+    const before = await lockProfile(db, userId)
+    if (!before) throw new ToolInputError('No profile found. Ask the user to open OzempicAI once to set it up.')
+    const previous = Number(before.daily_calorie_goal)
+
+    if (previous === goal) {
+      return {
+        result: { daily_calorie_goal: goal, previous_goal: previous, changed: false },
+        summary: `Daily calorie goal is already ${kcal(goal)}`,
+        resource: 'user-profile',
+        changes: { before: [], after: [] },
+      }
+    }
+
+    await db.query('update public.users set daily_calorie_goal = $2 where id = $1', [userId, goal])
+    const after = await lockProfile(db, userId)
+    return {
+      result: {
+        daily_calorie_goal: goal,
+        previous_goal: previous,
+        changed: true,
+        ...(goal < LOW_CALORIE_GOAL ? { note: `Below ${LOW_CALORIE_GOAL} kcal: suggest confirming this target with their clinician.` } : {}),
+      },
+      summary: `Changed daily calorie goal from ${kcal(previous)} to ${kcal(goal)}`,
+      resource: 'user-profile',
+      changes: { before: [before], after: after ? [after] : [] },
+    }
+  },
+})
+
+function kcal(n: number): string {
+  return `${n.toLocaleString('en-US')} kcal`
+}
 
 export function round(value: number | null | undefined, digits: number): number | null {
   if (value == null || !Number.isFinite(value)) return null

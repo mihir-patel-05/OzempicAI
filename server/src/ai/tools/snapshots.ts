@@ -66,6 +66,40 @@ export async function insertedChanges(db: Db, resource: RowResource, ids: readon
   return { before: [], after: await snapshotRows(db, resource, ids) }
 }
 
+// ─── The profile (public.users) ─────────────────────────────────────────────
+//
+// The profile is one row keyed by the user's id, not a table of the user's
+// rows, so it is snapshotted on its own. Only the columns AI apps may change
+// are captured, so Undo can never touch anything else on the row.
+
+/** Profile columns AI apps may change. Fixed strings only: they are interpolated into SQL. */
+export const PROFILE_FIELDS = ['daily_calorie_goal'] as const
+
+/**
+ * The caller's profile row, locked for the rest of the transaction, as a
+ * snapshot of PROFILE_FIELDS. Null if the row doesn't exist.
+ */
+export async function lockProfile(db: Db, userId: string): Promise<RowSnapshot | null> {
+  const { rows } = await db.query<{ row: RowSnapshot }>(
+    `select jsonb_build_object('id', id, ${PROFILE_FIELDS.map((f) => `'${f}', ${f}`).join(', ')}) as row
+       from public.users where id = $1
+        for update`,
+    [userId],
+  )
+  return rows[0]?.row ?? null
+}
+
+/** Set PROFILE_FIELDS on the caller's profile back to a snapshot. */
+export async function restoreProfile(db: Db, userId: string, snapshot: RowSnapshot): Promise<void> {
+  await db.query(
+    `update public.users t
+        set ${PROFILE_FIELDS.map((f) => `${f} = r.${f}`).join(', ')}
+       from jsonb_populate_record(null::public.users, $1::jsonb) r
+      where t.id = $2`,
+    [JSON.stringify(snapshot), userId],
+  )
+}
+
 /** Deep equality for JSON values, ignoring object key order. */
 export function sameJson(a: unknown, b: unknown): boolean {
   if (a === b) return true
