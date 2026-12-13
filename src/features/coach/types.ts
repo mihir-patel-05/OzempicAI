@@ -7,8 +7,11 @@ export interface CoachConversation {
   updated_at: string
 }
 
-/** Which collection a write touched (the react-query key prefix to refresh). */
-export type CoachResource = 'grocery-items' | 'meal-plans' | 'workout-plans'
+/**
+ * Which collection a write touched (the react-query key prefix to refresh).
+ * 'user-profile' is the user's goals, which AI apps can change over MCP.
+ */
+export type CoachResource = 'grocery-items' | 'meal-plans' | 'workout-plans' | 'user-profile'
 
 export interface CoachToolCall {
   /** tool_use id; present for calls seen live in this session. */

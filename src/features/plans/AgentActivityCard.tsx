@@ -11,7 +11,7 @@ const COLLAPSED = 5
 
 /**
  * Plans → AI activity: changes connected AI apps (e.g. Claude on the phone)
- * made to meals, workouts and groceries, each with Undo. Hidden until there
+ * made to meals, workouts, groceries and the calorie goal, each with Undo. Hidden until there
  * is something to show.
  */
 export function AgentActivityCard() {
