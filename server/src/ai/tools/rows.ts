@@ -1,10 +1,10 @@
 import type { Db } from '../../db.js'
 import { RESOURCE_TABLES } from './snapshots.js'
 import { ToolInputError, missingIds, repeatedIds } from './types.js'
-import type { ToolResource } from './types.js'
+import type { RowResource } from './types.js'
 
 /** How to describe a resource's rows in errors the model reads. */
-const ROW_NOUNS: Record<ToolResource, { noun: string; readTool: string }> = {
+const ROW_NOUNS: Record<RowResource, { noun: string; readTool: string }> = {
   'grocery-items': { noun: 'grocery item', readTool: 'get_grocery_list' },
   'meal-plans': { noun: 'planned meal', readTool: 'get_meal_plans' },
   'workout-plans': { noun: 'workout plan', readTool: 'get_workout_plans' },
@@ -20,7 +20,7 @@ const ROW_NOUNS: Record<ToolResource, { noun: string; readTool: string }> = {
  */
 export async function lockOwnRows<T extends { id: string }>(
   db: Db,
-  resource: ToolResource,
+  resource: RowResource,
   userId: string,
   ids: readonly string[],
   action: string,

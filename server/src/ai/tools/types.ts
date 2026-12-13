@@ -13,8 +13,11 @@ export interface ToolContext {
   today: string
 }
 
+/** Resources stored as the user's own rows (id + user_id), snapshotted and restored row by row. */
+export type RowResource = 'grocery-items' | 'meal-plans' | 'workout-plans'
+
 /** Which react-query collection a write touched, so the client can refresh it. */
-export type ToolResource = 'grocery-items' | 'meal-plans' | 'workout-plans'
+export type ToolResource = RowResource
 
 export interface ToolOutcome {
   /** Compact JSON sent back to the model. Every token is re-sent on later turns. */

@@ -2,7 +2,7 @@ import type { Db } from '../db.js'
 import { HttpError } from '../http.js'
 import { RESOURCE_TABLES, requireUnlinkedPlans, sameJson, snapshotRows } from '../ai/tools/snapshots.js'
 import type { RowSnapshot } from '../ai/tools/snapshots.js'
-import type { ToolResource } from '../ai/tools/types.js'
+import type { RowResource, ToolResource } from '../ai/tools/types.js'
 
 /**
  * The activity feed of changes AI apps made over MCP (Plans → AI activity),
@@ -131,7 +131,7 @@ async function restoreExercises(db: Db, userId: string, plans: RowSnapshot[]) {
   )
 }
 
-const RESTORE: Record<ToolResource, Restorer> = {
+const RESTORE: Record<RowResource, Restorer> = {
   'grocery-items': {
     async update(db, userId, rows) {
       await db.query(
