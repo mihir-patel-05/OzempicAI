@@ -10,7 +10,7 @@ import {
   updateGroceryItems,
 } from './groceries.js'
 import { createMealPlan, deletePlannedMeals, getMealPlans, updatePlannedMeals } from './mealPlans.js'
-import { getProfile } from './profile.js'
+import { getProfile, updateCalorieGoal } from './profile.js'
 import { getExerciseSummary, getWeightTrend } from './trends.js'
 import {
   completeWorkoutPlan,
@@ -24,6 +24,7 @@ import type { CoachTool, ToolContext, ToolOutcome, ToolResource, ToolSurface } f
 
 const REGISTRY: CoachTool[] = [
   getProfile,
+  updateCalorieGoal,
   getCalorieSummary,
   getCalorieEntries,
   getGroceryList,

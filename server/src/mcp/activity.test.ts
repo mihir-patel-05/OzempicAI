@@ -279,3 +279,34 @@ test('older deleted-parent snapshots are refused when safe restoration cannot be
   assert.match(refused.data.error, /older deletion/)
   assert.equal((await pool.query('select 1 from public.meal_plans where id=$1', [meal.id])).rowCount, 0)
 })
+
+test('calorie goal changes are logged and undo, unless the goal was changed again', { skip }, async () => {
+  const user = await signUp()
+  const goal = async () => ((await user.tool('get_profile', {})) as { daily_calorie_goal: number }).daily_calorie_goal
+  const start = await goal()
+
+  const changed = await user.tool('update_calorie_goal', { daily_calorie_goal: 1700 })
+  assert.deepEqual(changed, { daily_calorie_goal: 1700, previous_goal: start, changed: true })
+  assert.equal(await goal(), 1700)
+
+  // Setting the same goal again changes nothing and isn't logged.
+  assert.equal((await user.tool('update_calorie_goal', { daily_calorie_goal: 1700 })).changed, false)
+  const [entry, ...rest] = await activity(user)
+  assert.equal(rest.length, 0)
+  assert.equal(entry!.tool_name, 'update_calorie_goal')
+  assert.equal(entry!.summary, `Changed daily calorie goal from ${start.toLocaleString('en-US')} kcal to 1,700 kcal`)
+  assert.ok(entry!.can_undo)
+
+  assert.equal((await undo(user, entry!.id)).status, 200)
+  assert.equal(await goal(), start)
+  assert.equal((await undo(user, entry!.id)).status, 409)
+
+  // The user edits the goal in the app after the AI did; Undo must not clobber it.
+  await user.tool('update_calorie_goal', { daily_calorie_goal: 1600 })
+  const patched = await request('PATCH', '/api/profile', user.session, { daily_calorie_goal: 1650 })
+  assert.equal(patched.status, 200)
+  const [latest] = await activity(user)
+  const blocked = await undo(user, latest!.id)
+  assert.equal(blocked.status, 409)
+  assert.equal(await goal(), 1650)
+})

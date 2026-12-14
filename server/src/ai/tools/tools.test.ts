@@ -816,3 +816,58 @@ test('get_fasting_history with no fasts reports zeros, not made-up averages', as
   assert.deepEqual(result.fasts, [])
   assert.equal('fasts_not_listed' in result, false)
 })
+
+// ─── Calorie goal ───────────────────────────────────────────────────────────
+
+const USER_ID = '00000000-0000-0000-0000-000000000001'
+
+test('update_calorie_goal is offered to AI apps only, and rejects bad goals before touching the database', async () => {
+  assert.ok(!offeredOn(TOOLS.find((t) => t.definition.name === 'update_calorie_goal')!, 'coach'))
+  const { db, calls } = fakeDb()
+  assert.equal((await runTool('update_calorie_goal', { daily_calorie_goal: 1800 }, ctx(db), 'coach')).ok, false)
+  for (const daily_calorie_goal of [0, 799, 10_001, 1800.5, '1800']) {
+    const run = await runTool('update_calorie_goal', { daily_calorie_goal }, ctx(db), 'mcp')
+    assert.equal(run.ok, false, `accepted ${daily_calorie_goal}`)
+  }
+  assert.equal(calls.length, 0)
+})
+
+test('update_calorie_goal saves the goal and snapshots it for Undo', async () => {
+  let goal = 2000
+  const { db, calls } = fakeDb((sql, params) => {
+    if (sql.includes('jsonb_build_object')) return [{ row: { id: USER_ID, daily_calorie_goal: goal } }]
+    if (sql.includes('update public.users')) goal = params[1] as number
+    return []
+  })
+  const run = await runTool('update_calorie_goal', { daily_calorie_goal: 1800 }, ctx(db), 'mcp')
+  assert.ok(run.ok)
+  assert.deepEqual(run.outcome.result, { daily_calorie_goal: 1800, previous_goal: 2000, changed: true })
+  assert.equal(run.outcome.summary, 'Changed daily calorie goal from 2,000 kcal to 1,800 kcal')
+  assert.equal(run.outcome.resource, 'user-profile')
+  assert.deepEqual(run.outcome.changes, {
+    before: [{ id: USER_ID, daily_calorie_goal: 2000 }],
+    after: [{ id: USER_ID, daily_calorie_goal: 1800 }],
+  })
+  // The lock is taken before the update, so a concurrent edit can't slip between them.
+  assert.match(calls[0]!, /for update/)
+  assert.equal(calls.length, 3)
+})
+
+test('update_calorie_goal changes nothing when the goal is already set, and flags very low goals', async () => {
+  const { db, calls } = fakeDb((sql) => (sql.includes('jsonb_build_object') ? [{ row: { id: USER_ID, daily_calorie_goal: 1100 } }] : []))
+  const same = await runTool('update_calorie_goal', { daily_calorie_goal: 1100 }, ctx(db), 'mcp')
+  assert.ok(same.ok)
+  assert.deepEqual(same.outcome.changes, { before: [], after: [] })
+  assert.equal((same.outcome.result as { changed: boolean }).changed, false)
+  assert.ok(calls.every((sql) => !sql.includes('update public.users')))
+
+  const low = await runTool('update_calorie_goal', { daily_calorie_goal: 1000 }, ctx(db), 'mcp')
+  assert.ok(low.ok)
+  assert.match(String((low.outcome.result as { note?: string }).note), /clinician/)
+})
+
+test('update_calorie_goal reports a missing profile as input the model can relay', async () => {
+  const { db } = fakeDb()
+  const run = await runTool('update_calorie_goal', { daily_calorie_goal: 1800 }, ctx(db), 'mcp')
+  assert.equal(run.ok, false)
+})

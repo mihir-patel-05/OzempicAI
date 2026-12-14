@@ -169,7 +169,9 @@ export function AuthorizeAppScreen() {
                   Read your profile (height, weight, age, goals and timezone), your calorie, weight, exercise and
                   fasting history, your workout plan, meal plan and grocery list
                 </li>
-                {canWrite && access === 'edit' && <li>Add and edit planned workouts, planned meals and grocery items</li>}
+                {canWrite && access === 'edit' && (
+                  <li>Add and edit planned workouts, planned meals and grocery items, and change your daily calorie goal</li>
+                )}
               </ul>
 
               {canWrite && (

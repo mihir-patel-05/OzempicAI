@@ -1,5 +1,5 @@
 import type { Db } from '../../db.js'
-import type { ToolResource } from './types.js'
+import type { RowResource } from './types.js'
 import { HttpError } from '../../http.js'
 
 /**
@@ -20,14 +20,14 @@ export interface RowChanges {
 }
 
 /** The table behind each resource. Fixed strings only: they are interpolated into SQL. */
-export const RESOURCE_TABLES: Record<ToolResource, string> = {
+export const RESOURCE_TABLES: Record<RowResource, string> = {
   'grocery-items': 'grocery_items',
   'meal-plans': 'meal_plans',
   'workout-plans': 'workout_plans',
 }
 
 /** Call with the parent rows locked FOR UPDATE so new links cannot race deletion. */
-export async function requireUnlinkedPlans(db: Db, resource: ToolResource, ids: readonly string[]): Promise<void> {
+export async function requireUnlinkedPlans(db: Db, resource: RowResource, ids: readonly string[]): Promise<void> {
   if (resource === 'grocery-items' || ids.length === 0) return
   const table = resource === 'meal-plans' ? 'grocery_items' : 'workout_sessions'
   const column = resource === 'meal-plans' ? 'meal_plan_id' : 'plan_id'
@@ -40,7 +40,7 @@ export async function requireUnlinkedPlans(db: Db, resource: ToolResource, ids: 
   if (rows[0]?.linked) throw new HttpError(409, 'This plan has linked groceries or logged workouts. Remove those links before deleting or undoing this plan.')
 }
 
-const SNAPSHOT_SQL: Record<ToolResource, string> = {
+const SNAPSHOT_SQL: Record<RowResource, string> = {
   'grocery-items': 'select to_jsonb(t) as row from public.grocery_items t where t.id = any($1::uuid[])',
   'meal-plans': 'select to_jsonb(t) as row from public.meal_plans t where t.id = any($1::uuid[])',
   'workout-plans': `
@@ -54,7 +54,7 @@ const SNAPSHOT_SQL: Record<ToolResource, string> = {
 }
 
 /** Snapshots of the rows with these ids that still exist, in the order of `ids`. */
-export async function snapshotRows(db: Db, resource: ToolResource, ids: readonly string[]): Promise<RowSnapshot[]> {
+export async function snapshotRows(db: Db, resource: RowResource, ids: readonly string[]): Promise<RowSnapshot[]> {
   if (ids.length === 0) return []
   const { rows } = await db.query<{ row: RowSnapshot }>(SNAPSHOT_SQL[resource], [ids])
   const byId = new Map(rows.map((r) => [r.row.id.toLowerCase(), r.row]))
@@ -62,8 +62,42 @@ export async function snapshotRows(db: Db, resource: ToolResource, ids: readonly
 }
 
 /** Changes for rows a tool inserted. */
-export async function insertedChanges(db: Db, resource: ToolResource, ids: readonly string[]): Promise<RowChanges> {
+export async function insertedChanges(db: Db, resource: RowResource, ids: readonly string[]): Promise<RowChanges> {
   return { before: [], after: await snapshotRows(db, resource, ids) }
+}
+
+// ─── The profile (public.users) ─────────────────────────────────────────────
+//
+// The profile is one row keyed by the user's id, not a table of the user's
+// rows, so it is snapshotted on its own. Only the columns AI apps may change
+// are captured, so Undo can never touch anything else on the row.
+
+/** Profile columns AI apps may change. Fixed strings only: they are interpolated into SQL. */
+export const PROFILE_FIELDS = ['daily_calorie_goal'] as const
+
+/**
+ * The caller's profile row, locked for the rest of the transaction, as a
+ * snapshot of PROFILE_FIELDS. Null if the row doesn't exist.
+ */
+export async function lockProfile(db: Db, userId: string): Promise<RowSnapshot | null> {
+  const { rows } = await db.query<{ row: RowSnapshot }>(
+    `select jsonb_build_object('id', id, ${PROFILE_FIELDS.map((f) => `'${f}', ${f}`).join(', ')}) as row
+       from public.users where id = $1
+        for update`,
+    [userId],
+  )
+  return rows[0]?.row ?? null
+}
+
+/** Set PROFILE_FIELDS on the caller's profile back to a snapshot. */
+export async function restoreProfile(db: Db, userId: string, snapshot: RowSnapshot): Promise<void> {
+  await db.query(
+    `update public.users t
+        set ${PROFILE_FIELDS.map((f) => `${f} = r.${f}`).join(', ')}
+       from jsonb_populate_record(null::public.users, $1::jsonb) r
+      where t.id = $2`,
+    [JSON.stringify(snapshot), userId],
+  )
 }
 
 /** Deep equality for JSON values, ignoring object key order. */
